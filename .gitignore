@@ -1,0 +1,13 @@
+*.nro
+*.zip
+*.log
+__pycache__/
+*.int
+*.hg3
+*.ogg
+*.bin
+*.ttc
+*.psb
+*.psz
+*.probe
+SHA256SUMS

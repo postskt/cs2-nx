@@ -1,0 +1,112 @@
+#version 450
+layout(local_size_x=16,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer InputData { uint src[]; };
+layout(std430,binding=1) writeonly buffer OutputData { uint dst[]; };
+layout(std430,binding=2) readonly buffer Controls {uint ctl[];};
+const uint size=960u*720u;
+const uint bg=256u, prior=bg+size, maskBase=prior+size;
+uvec3 rgb(uint v){return (uvec3(v)>>uvec3(0,8,16))&255u;}
+uint packColor(uvec3 v){return 0xff000000u|v.x|(v.y<<8)|(v.z<<16);}
+uint quotient(uint n,uint d){
+ uint q=uint(float(n)/float(d));
+ return q*d>n?q-1u:((q+1u)*d<=n?q+1u:q);
+}
+layout(rgba8,binding=0) uniform writeonly image2D surface;
+void writeColor(uint index,uint value){
+ if(ctl[3]!=0u)imageStore(surface,ivec2(gl_GlobalInvocationID.xy),vec4(vec3(rgb(value))/255.0,1.0));
+ else dst[index]=value;
+}
+void main(){
+ uint px=gl_GlobalInvocationID.x,y=gl_GlobalInvocationID.y;
+ uint outIndex=y*1280u+px;
+ uint result; if(px<160u||px>=1120u){
+  uint side=y*320u+(px<160u?px:px-960u);
+  result=src[maskBase+size/4u+side];
+ }
+ else { uint x=px-160u;
+ uint pos=y*960u+x;
+ uint k=ctl[1];
+ if(k<256u&&ctl[2]!=0u){
+  uint m=(src[maskBase+(pos>>2)]>>((pos&3u)*8u))&255u;
+  k=uint(clamp(4*(int(k*320u/256u)-int(m)),0,256));
+ }
+ uvec3 color=rgb(src[(k==0u?prior:bg)+pos]),under=color;
+ uint layers=k==0u?0u:ctl[0],previousFace=0u;
+ for(uint i=0u;i<layers;i++){
+  uint d=16u+10u*i;
+  if(ctl[d+7u]!=0u)under=color;
+  uint dx=x-ctl[d+1u],dy=y-ctl[d+2u];
+  uint w=ctl[d+3u],h=ctl[d+4u];
+  uint mode=ctl[d+9u];
+  if(mode>=9u){
+   uint pixel=0u;
+   if(dx<w&&dy<h){
+    uint sw=ctl[d+5u],sh=ctl[d+6u];
+    pixel=src[ctl[d]+quotient(dy*sh,h)*sw+quotient(dx*sw,w)];
+   }
+   if(mode==9u)previousFace=pixel;
+   else if((pixel|previousFace)!=0u&&int(y)<int(ctl[256u+i*960u+x])){
+    uint factor=mode-10u;
+    uint a=(pixel>>24)*factor,b=(previousFace>>24)*(256u-factor);
+    color=(color*(65280u-a-b)+rgb(pixel)*a+rgb(previousFace)*b+32640u)/65280u;
+   }
+  }else if(dx<w&&dy<h){
+   uint sw=ctl[d+5u],sh=ctl[d+6u];
+
+   bool usePixel=true;
+   if(mode>=4u){
+    uint base=216u+(mode-4u)*8u;
+    vec2 pivot=uintBitsToFloat(uvec2(ctl[base],ctl[base+1u]));
+    vec2 p=(vec2(x,y)-pivot)*uintBitsToFloat(ctl[base+2u]);
+    // Two disjoint deformation zones. Isolate the face and lower costume.
+    bool upper=p.y<64.0;
+    float weight=upper ?
+     smoothstep(73.0,116.0,abs(p.x)) * smoothstep(-145.0,-38.0,p.y) * (1.0-smoothstep(5.0,64.0,p.y)) :
+     smoothstep(64.0,139.0,p.y)*(1.0-smoothstep(163.0,362.0,p.y));
+    float delta=weight*uintBitsToFloat(ctl[base+(upper?4u:3u)]);
+    int n=upper?int(dx):int(dy);
+    int last=int(upper?w:h)-1;
+    delta*=smoothstep(0.0,5.0,float(min(n,last-n)));
+    float sampleAt=clamp(float(n)+delta,0.0,float(last));
+    uint lo=uint(sampleAt),hi=min(lo+1u,uint(last));
+    uint start=ctl[d]+(upper?quotient(dy*sh,h)*sw:quotient(dx*sw,w));
+    uint c0=src[start+(upper?quotient(lo*sw,w):quotient(lo*sh,h)*sw)];
+    uint c1=src[start+(upper?quotient(hi*sw,w):quotient(hi*sh,h)*sw)];
+    // Composite before interpolation so transparent texels cannot bleed.
+    uvec3 a0=(color*(255u-(c0>>24))+rgb(c0)*(c0>>24))/255u;
+    uvec3 a1=(color*(255u-(c1>>24))+rgb(c1)*(c1>>24))/255u;
+    uint frac=uint(fract(sampleAt)*256.0);
+    color=(a0*(256u-frac)+a1*frac+128u)>>8;
+   }else{
+   if(mode!=0u){
+    int cut=int(ctl[256u+i*960u+x]);
+    usePixel=mode==1u?int(y)<cut:int(y)>=cut;
+    if(mode==3u){
+     int sampleY=int(h)-1-int((h-1u-dy)*3u/2u);
+     usePixel=usePixel&&sampleY>=0&&sampleY+int(ctl[d+2u])>=cut;
+     dy=uint(max(0,sampleY));
+    }
+   }
+   uint c=usePixel?src[ctl[d]+quotient(dy*sh,h)*sw+quotient(dx*sw,w)]:0u;
+   uint a=c>>24;
+   color=(color*(255u-a)+rgb(c)*a)/255u;
+   }
+  }
+  uint opacity=ctl[d+8u];
+  if(opacity<255u)color=(under*(256u-opacity)+color*opacity)>>8;
+ }
+ if(k>0u&&k<256u)color=(rgb(src[prior+pos])*(256u-k)+color*k)>>8;
+ if(ctl[3]!=0u&&y>=512u){
+  uint n=19456u+(y-512u)*960u+x;
+  uint hud=ctl[n],a=hud>>24;
+  color=(color*(255u-a)+rgb(hud)*a)/255u;
+  uint t=ctl[n+199680u];
+  color=color*(255u-(t&255u))/255u+(t>>8);
+  if(x>=816u&&x<880u&&y>=656u&&y<704u){
+   uint c=ctl[19456u+399360u+(y-656u)*64u+x-816u];
+   a=c>>24;
+   color=(color*(255u-a)+rgb(c)*a)/255u;
+  }
+ }
+ result=packColor(color); } writeColor(outIndex,result);
+}

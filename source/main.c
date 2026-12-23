@@ -1,0 +1,748 @@
+#include <switch.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include "runtime.h"
+static U pixels[720][1280];
+static FT_Face face;
+#include "glyph_cache.h"
+#include "video.h"
+// A premultiplied greyscale overlay for dialogue only. The first byte is
+// the remaining background weight and the second is the text contribution.
+static unsigned short ink[208][1280];
+static int recordingClick;
+static void blend(int x,int y,U rgb,int a){
+ if(!a||(unsigned)x>=1280||(unsigned)y>=720)return;
+ if(compositor.direct&&y>=512&&x>=160&&x<1120){
+  if(recordingClick&&(unsigned)(x-976)<64&&(unsigned)(y-656)<48){packet.click[y-656][x-976]=(rgb&0xffffff)|((U)a<<24);return;}
+  packet.icons[y-512][x-160]=(rgb&0xffffff)|((U)a<<24);return;
+ }
+ if(a==255){pixels[y][x]=(pixels[y][x]&0xff000000)|(rgb&0xffffff);return;}
+ unsigned char *p=(unsigned char*)&pixels[y][x];
+ for(int j=0;j<3;j++)p[j]=(p[j]*(255-a)+((rgb>>(8*j))&255)*a)/255;
+}
+static void draw(U *s,int x,int y,int pt,U color){
+ FT_Set_Pixel_Sizes(face,0,pt);int left=x;
+ for(;*s;s++){
+  if(*s==10){x=left;y+=pt+15;continue;}
+  if(*s=='['&&pt==38){
+   U *a=s+1,*b=a;
+   while(*b&&*b!='/'&&*b!=']')b++;
+   U *e=b;while(*e&&*e!=']')e++;
+   if(*b=='/'&&*e==']'&&b>a&&e>b+1){
+    int w=(b-a)*pt;
+    if(x+w>1190){x=left;y+=pt+23;}
+    *b=*e=0;draw(a,x,y,pt,color);draw(b+1,x,y-37,16,0xd6dd86);
+    *b='/';*e=']';s=e;x+=w;FT_Set_Pixel_Sizes(face,0,pt);continue;
+   }
+  }
+  CachedGlyph *g=lookupGlyph(*s,pt);
+  if(!g)continue;
+  int w=g->advance;
+  if(x+w>1190){x=left;y+=pt+15;}
+  for(int r=0;r<g->h;r++)for(int c=0;c<g->w;c++){
+   int alpha=g->data[r*g->w+c];
+   if(alpha)blend(x+g->left+c,y-g->top+r,color,alpha);
+  }
+  x+=w;
+ }
+}
+static void drawOutlined(U *s,int x,int y,int pt,U color,U outline){
+ for(int dy=-2;dy<=2;dy++)for(int dx=-2;dx<=2;dx++)if(dx||dy)draw(s,x+dx,y+dy,pt,outline);
+ draw(s,x,y,pt,color);
+}
+static void label(const char*s,int x,int y){
+ U str[128];decode((const unsigned char*)s,str,128);drawOutlined(str,x,y,20,0xffffff,0x101820);
+}
+typedef __CHAR32_TYPE__ char32_t;
+#include "stage.h"
+#include "dialogue.h"
+static void render(Page *p,int n,int state){
+ stage(p);
+ if(hidden)return;
+
+ static const int icons[]={6,7,9,10,5,12,2,11,8};
+ for(int i=0;i<13;i++){
+  int disabled=(i==11&&!p->voice[0])||(i==10&&!quickExists)||(i==4&&n<=1);
+  layer("sys_meswnd_a",i+(disabled?1100:quick>=0&&icons[quick]==i?1200:1000),0,512);
+ }
+ if(state<=0)label(state?"UNSUPPORTED / ERROR":"END",88,340);
+ static U lastName[96],lastLine[1024];static int lastSize=-1;
+ static int left[208],right[208];
+ if(lastSize!=large||memcmp(lastName,p->name,sizeof lastName)||memcmp(lastLine,p->text,sizeof lastLine)){
+  lastSize=large;memcpy(lastName,p->name,sizeof lastName);memcpy(lastLine,p->text,sizeof lastLine);
+  dialogueInk(p,large);
+  for(int y=0;y<208;y++){
+   int l=0,r=1280;
+   while(l<r&&!ink[y][l])l++;
+   while(l<r&&!ink[y][r-1])r--;
+   left[y]=l;right[y]=r;
+  }
+ }
+ for(int y=0;y<208;y++)for(int x=left[y];x<right[y];x++){
+  unsigned short v=ink[y][x];if(!v)continue;
+  if(compositor.direct&&x>=160&&x<1120){packet.text[y][x-160]=v;continue;}
+  unsigned char *dst=(unsigned char*)&pixels[y+512][x];
+  int w=255-(v&255),fg=v>>8;
+  for(int c=0;c<3;c++)dst[c]=fg+dst[c]*w/255;
+ }
+}
+#include "forms.h"
+#include "recollection.h"
+#include "predict.h"
+#include "cast_probe.h"
+#include "stage_probe.h"
+#include "portrait_probe.h"
+#include "face_probe.h"
+#include "acting_probe.h"
+#include "idle_probe.h"
+#include "native_probe.h"
+#include "rig_probe.h"
+#include "profile_probe.h"
+#include "story_probe.h"
+#include <unistd.h>
+static int selectProfile(void){
+ FILE *f=fopen("sdmc:/cs2-nx/active.txt","r");
+ if(!f)return chdir("sdmc:/cs2-v4")==0;
+ char id[64],path[128];int n=fscanf(f,"%63s",id);fclose(f);
+ if(n!=1||strspn(id,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=strlen(id))return 0;
+ snprintf(path,sizeof path,"sdmc:/cs2-nx/games/%s",id);
+ if(chdir(path))return 0;
+ f=fopen("classic.ui","rb");genericUI=!f;if(f)fclose(f);
+ return 1;
+}
+int main(void){
+ if(!selectProfile()){consoleInit(NULL);printf("CS2 NX: missing game profile. Press + to exit.\n");
+ padConfigureInput(1,HidNpadStyleSet_NpadStandard);PadState p;padInitializeDefault(&p);
+ while(appletMainLoop()){padUpdate(&p);if(padGetButtonsDown(&p)&HidNpadButton_Plus)break;consoleUpdate(NULL);}
+ consoleExit(NULL);return 1;}
+ padConfigureInput(1,HidNpadStyleSet_NpadStandard);
+ PadState pad;padInitializeDefault(&pad);
+ FILE *soft=fopen(ROOT "cpu.video","rb");
+ int gpu=!soft&&videoInit();if(soft)fclose(soft);
+ Framebuffer fb={0};if(!gpu){framebufferCreate(&fb,nwindowGetDefault(),1280,720,PIXEL_FORMAT_RGBA_8888,2);
+ framebufferMakeLinear(&fb);}
+ FT_Library lib;
+ if(FT_Init_FreeType(&lib))return 1;
+ PlFontData systemFont={0};
+ if(FT_New_Face(lib,ROOT "font.ttc",0,&face)){
+  if(R_FAILED(plInitialize(PlServiceType_User))||R_FAILED(plGetSharedFontByType(&systemFont,PlSharedFontType_Standard))||
+     FT_New_Memory_Face(lib,systemFont.address,systemFont.size,0,&face))return 1;
+ }
+ audioInit();options(0);
+ FILE *sway=fopen(ROOT "procedural.stage","rb");if(sway){idleEnabled=1;fclose(sway);}
+ FILE *still=fopen(ROOT "still.stage","rb"); int restEnabled=!still&&!idleEnabled;
+ if(still){idleEnabled=0;fclose(still);}
+ nx_idle(idleEnabled);
+ int viewer=0;
+ static Page pages[64];int cur=0,high=0,dirty=1;
+ int state=initVM()?1:-1;
+ initNames();indexPortraits();readRigs();nx_profiles(ROOT "m2.index");startWarm();startPrefetch();if(compositor.enabled)dkQueueWaitIdle(video.queue);if(state>0){storyProbe();rigProbe();nativeProbe();profileProbe();idleProbe();actingProbe();castProbe();testPortraits();faceProbe();routeProbe();stageProbe();}
+ FILE *qf=fopen(ROOT "save.bin","rb");quickExists=qf!=NULL;if(qf)fclose(qf);
+ int title=state>0,clockFrame=0;
+ if(!title&&state>0)state=advance(pages);
+ FILE *probe=fopen(ROOT "ui.probe","r");
+ int capture=probe!=NULL,step=0;if(probe)fclose(probe);
+ FILE *directFlag=fopen(ROOT "direct.probe","r");
+ int checkDirect=directFlag!=NULL,firstCheck=directFlag&&fgetc(directFlag)==49;if(directFlag)fclose(directFlag);
+ int stageTest=0;
+ FILE *timing=fopen(ROOT "timing.probe","rb");
+ if(timing){fclose(timing);timing=fopen(ROOT "timing.log","w");}
+ int holdMs=0,holdPage=0;
+ int rangeStart=0,rangeEnd=0,lipX=-1,lipY=-1;
+ FILE *rangeFile=fopen(ROOT "flow.probe","r");
+ if(rangeFile){
+  if(!timing&&fscanf(rangeFile,"%d%d%d%d%d%d",&rangeStart,&rangeEnd,&lipX,&lipY,&holdMs,&holdPage)>=2&&rangeStart>0&&rangeEnd>=rangeStart&&rangeEnd<10000)
+   timing=fopen(ROOT "flow.log","w");
+  else rangeStart=rangeEnd=0;
+  fclose(rangeFile);
+ }
+ // Flow probe only: defer PNG encoding until playback has finished.
+ U *poseShots[4]={0};int shotCount=0,shotKey[5]={0};
+ U nextPress=0;
+ int flowFrames=0,flowDirect=0,flowMoving=0,blendFrames=0;U blendEnd=0,blendGap=0;
+ U flowLast=0,flowGap=0,flowStart=0,flowEnd=0;
+ if(timing&&genericUI&&rangeStart&&state>0){
+  titleScreen();panelShot("menu",0,0);
+ }
+ if(timing&&state>0){title=0;started=1;state=advance(pages);
+  for(int i=1;i<rangeStart&&state==1;i++)state=advance(pages);
+  if(rangeStart){cur=high=rangeStart-1;pages[cur%64]=pages[0];}
+ }
+
+ // Optional interactive review. Enter the normal event loop, without auto-play.
+ FILE *previewFile=fopen(ROOT "preview.probe","r");
+ if(previewFile){
+  int target=0;
+  if(!timing&&state==1&&fscanf(previewFile,"%d",&target)==1&&target>0&&target<10000){
+   title=0;started=1;
+   for(int n=1;n<=target&&state==1;n++){
+    state=advance(pages);
+    if(state==1)cur=high=n-1;
+   }
+   pages[cur%64]=pages[0];
+  }
+  fclose(previewFile);
+ }
+ FILE *stageFlag=fopen(ROOT "playback.probe","rb");
+ if(stageFlag&&state>0){
+  title=0;started=1;state=advance(pages);stageTest=1;
+ }
+ if(stageFlag)fclose(stageFlag);
+ int checkStep=0,probeNum=0,resumeCapture=0;
+ if(state>0&&loadState(ROOT "resume.probe",pages,&probeNum)){
+  title=0;started=1;state=resumePage(pages,probeNum);
+  checkStep=state==2&&reveal.enabled;
+  resumeCapture=state==2&&!reveal.enabled;
+ }
+ FILE *galleryProbe=fopen(ROOT "extra.probe","rb");
+ if(galleryProbe){
+  fclose(galleryProbe);
+  galleryInit(ROOT "extra-test/");
+  galleryMark('M',"bgm01");
+  for(screen=MUSIC;screen<=AFTER;screen++){panel(pages,0);panelShot("extra",screen,0);}
+  screen=0;entries=collectionDirty=0;
+ }else if(title&&!capture&&!timing&&!checkDirect&&!stageTest&&!started&&galleryInit(ROOT)){
+  galleryMark('M',"bgm01");
+ }
+ U galleryRetry=0;
+ while(appletMainLoop()){
+  if(collectionDirty&&(!galleryRetry||SDL_TICKS_PASSED(SDL_GetTicks(),galleryRetry)))galleryRetry=galleryFlush()?0:SDL_GetTicks()+5000;
+  U pageAt=timing?SDL_GetTicks():0,preparedAt=0;
+  int wasDirect=compositor.direct;
+  compositor.direct=compositor.allowDirect=0;
+  padUpdate(&pad);u64 k=padGetButtonsDown(&pad);
+  if(k&HidNpadButton_Plus)break;
+  if(wasDirect&&k){
+   // Restore a CPU snapshot only if input interrupts direct presentation.
+   syncLayers();render(pages+cur%64,cur+1,state);
+  }
+  if(checkStep)k=panelCheck(&checkStep,state);
+  int testPress=stageTest&&!dirty&&state==1&&cur<3&&tick>duration;
+  if(timing&&!dirty&&!title&&!screen&&state==1&&tick>duration&&SDL_GetTicks()>=nextPress)testPress=1;
+  if(testPress&&rangeStart&&timing){
+   fprintf(timing,"blend=%d frames=%d elapsed=%u gap=%u arc_delay=%d\n",sceneFx.blend,blendFrames,blendEnd-flowStart,blendGap,sequence[1].arcAt);
+   fprintf(timing,"prepared=%u stills=%u rig_hits=%u result=%d submissions=%d direct=%d transition=%d duration=%d elapsed=%u max_gap=%u models=%d\n",nx_warm_stat(7),nx_warm_stat(6),nx_warm_stat(1),cur+1,flowFrames,flowDirect,flowMoving,duration,flowEnd-flowStart,flowGap,animated);
+   fflush(timing);
+   if(cur+1>=rangeEnd||live>1||pages[cur%64].fx.mask[0]||animated){
+    syncLayers();render(&pages[cur%64],cur+1,state);panelShot("flow",cur+1,0);
+   }
+   for(int j=0;j<shotCount;j++){
+    char path[160];snprintf(path,sizeof path,ROOT "pose-%d-%d.png",cur+1,j);
+    png_image im={.version=PNG_IMAGE_VERSION,.format=PNG_FORMAT_RGBA,.width=960,.height=512};
+    png_image_write_to_file(&im,path,0,poseShots[j],0,NULL);
+    free(poseShots[j]);poseShots[j]=NULL;
+   }
+   shotCount=0;memset(shotKey,0,sizeof shotKey);
+   pageAt=SDL_GetTicks();
+   if(cur+1>=rangeEnd){fprintf(timing,"done\n");fclose(timing);timing=NULL;break;}
+  }
+  if(testPress)k=HidNpadButton_A;
+  if(suspended)k&=HidNpadButton_A|HidNpadButton_B|HidNpadButton_Minus|HidNpadButton_X|HidNpadButton_Y;
+  if(genericUI&&!title&&state!=2)k&=~(HidNpadButton_AnyUp|HidNpadButton_AnyDown|HidNpadButton_AnyLeft|HidNpadButton_AnyRight);
+  int oldPage=cur,normalStep=0,fresh=0;
+  int oldScreen=screen,oldTitle=title,oldChoice=choice,oldFocus=focus;
+  int dy=!!(k&HidNpadButton_AnyDown)-!!(k&HidNpadButton_AnyUp);
+  int dx=!!(k&HidNpadButton_AnyRight)-!!(k&HidNpadButton_AnyLeft);
+  int accept=!!(k&HidNpadButton_A),cancel=!!(k&HidNpadButton_B);
+  int modal=screen||viewer||title||quick>=0;
+  if(dy||dx)hot=1;
+  int choosing=state==2&&!screen;
+  if(choosing&&reveal.enabled){
+   k=0;
+   int elapsed=(int)((SDL_GetTicks()-reveal.start)*60ULL/1000);
+   if(elapsed>=reveal.end[9]){
+    finishReveal();state=1;accept=1;k=HidNpadButton_A;dirty=1;
+   }else drawReveal(elapsed);
+  }else if(choosing){
+   if(dy||dx){formPos=(formPos+(dy?dy:dx)+formCount)%formCount;layout.age=0;formMoveSound();dirty=1;}
+   if(cancel&&formIndex(layout.cancel)>=0){formPos=formIndex(layout.cancel);accept=1;}
+   k=0;
+   if(accept){
+    int code=formValues[formPos];uiSound(cancel?2:1);dirty=1;
+    if(code<0){
+     if(code==-1)snapshot();
+     if(code==-4){if(readChart())screen=GRAPH;}
+     else screen=code==-1?SAVE:code==-2?LOAD:CONFIG;
+     focus=notice=0;
+    }else{
+     answerForm(code);state=1;k=HidNpadButton_A;transition(32,4);
+    }
+   }
+  }
+  if(screen!=GRAPH&&modal&&(dy||dx||accept||cancel||(k&(HidNpadButton_L|HidNpadButton_R))))uiSound(cancel?2:accept?1:0);
+  if(choosing){}else if(screen==GRAPH){
+   if(cancel){audioStopVoice();screen=focus=0;dirty=1;}
+   else if(dx||dy){focus=(focus+(dx?dx:dy)+chart.count)%chart.count;dirty=1;}
+   else if(accept)playChart(focus);
+   k=0;
+  }else if(screen){
+   dirty=!!k;
+   int count=screen==CONFIG?4:screen==EXTRA?5:screen==MUSIC?20:screen==LOG?(cur-(high>63?high-63:0)+1):screen==SAVE||screen==LOAD?9:3;
+   int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:screen==LOG?dy+4*dx:dy;
+   int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
+   if(pg&&(screen==SAVE||screen==LOAD)){slotPage=(slotPage+pg+10)%10;notice=0;}
+   if(screen==CG&&galleryView.data){
+    if(cancel){free(galleryView.data);memset(&galleryView,0,sizeof galleryView);}
+    else if(dx||dy||accept)galleryBrowse(dx?dx:dy?dy:1);
+    cancel=accept=delta=0;
+   }else if(screen==CG){
+    delta=!!(k&HidNpadButton_X)-!!(k&HidNpadButton_Y);
+    if(delta||pg){cgPage=delta?0:(cgPage+pg+3)%3;gallerySlot=0;}
+    else if(dx||dy){
+     int total=9;while(total>1&&galleryGroup(focus,cgPage,total-1)<0)total--;
+     gallerySlot=(gallerySlot+dx+3*dy+total*4)%total;
+    }
+   }else if(screen==REPLAY||screen==AFTER){
+    delta=!!(k&HidNpadButton_X)-!!(k&HidNpadButton_Y);
+    if(delta){cgPage=gallerySlot=0;}
+    else if(screen==REPLAY&&(pg||dx)){cgPage=(cgPage+pg+dx+2)%2;gallerySlot=0;}
+    else if(dy){
+     int total=screen==AFTER?3:4;
+     while(total>1&&galleryGroup(focus,cgPage,total-1)<0)total--;
+     gallerySlot=(gallerySlot+dy+total)%total;
+    }
+   }
+   if(delta){focus=(focus+delta+count*5)%count;notice=0;}
+   if(screen==CONFIG&&!focus&&(k&(HidNpadButton_X|HidNpadButton_Y))){
+    if(k&HidNpadButton_X)eyesOn=!eyesOn;
+    if(k&HidNpadButton_Y)lipsOn=!lipsOn;
+    uiSound(1);
+   }else if(cancel){
+    if(screen==CONFIG)options(1);
+    if(notice==2)notice=0;
+    else if(screen>=MUSIC){screen=EXTRA;focus=sub;audioPlayBgm("bgm01");}
+    else{screen=0;focus=notice=0;}
+   }else if(screen==CONFIG&&(dx||accept)){
+    if(!focus)large=!large;
+    else{
+     int channel=focus-1;int v=vol[channel]+(dx?dx:1);vol[channel]=v<0?0:v>10?10:v;
+     if(audioReady){
+      if(!channel){SDL_AtomicSet(&gain,vol[0]*128/10);}
+      else Mix_Volume(channel-1,vol[channel]*128/10);
+     }
+    }
+   }else if(accept){
+    if(screen==EXTRA){
+     static const int modes[]={CG,REPLAY,MUSIC,EXTRA,AFTER};
+     if(focus!=3){systemVoice(7+focus);sub=focus;screen=modes[focus];focus=cgPage=gallerySlot=0;}
+    }else if(screen==REPLAY||screen==AFTER){
+     int n=galleryGroup(focus,cgPage,gallerySlot);
+     if(beginCollectionScene(pages,galleryKey(screen==REPLAY?'R':'A',n))){
+      suspended->cur=cur;suspended->high=high;suspended->started=started;suspended->state=state;
+      suspended->menu=screen;suspended->who=focus;suspended->entry=gallerySlot;
+      title=screen=cur=high=0;started=1;state=advance(pages);fresh=1;
+     }
+    }else if(screen==CG){
+     galleryBrowse(1);
+    }else if(screen==MUSIC){
+     const char *track=galleryKey('M',focus);
+     if(track)audioPlayBgm(track);
+     else if(!entries){
+     char key[24];snprintf(key,sizeof key,"bgm%02d",focus<3?focus+16:focus<18?focus-2:focus+1);audioPlayBgm(key);}
+    }else if(screen==LOG){
+     audioStopVoice();audioPlayVoice(pages[(cur-focus)%64].voice);
+    }else if(screen==SAVE||screen==LOAD){
+     char path[128];slotPath(path,slotPage*9+focus);
+     if(screen==SAVE){
+      FILE *f=fopen(path,"rb");int exists=f!=NULL;if(f)fclose(f);
+      if(cur!=high)notice=3;
+      else if(exists&&notice!=2)notice=2;
+      else if(saveState(path,pages+cur%64,state==2?-(cur+1):cur+1)){savePreview(path);notice=1;}else notice=3;
+     }else{
+      Page loaded={0};int num;
+      if(loadState(path,&loaded,&num)){
+       cur=high=title=screen=0;started=state=1;pages[0]=loaded;
+       state=resumePage(&loaded,num);
+      }else notice=3;
+     }
+    }
+   }
+   k=0;
+  }else if(!title&&(quick>=0||dy||dx)){
+   static const int shortcuts[]={6,7,9,10,5,12,2,11,8};
+   dirty=1;
+   if(hidden){hidden=0;}
+   else if(quick<0){quick=0;uiSound(0);}
+   else if(cancel)quick=-1;
+   else if(accept){
+    int action=shortcuts[quick];quick=-1;focus=notice=0;
+    if(action==6){snapshot();systemVoice(15);screen=SAVE;}
+    if(action==7){systemVoice(17);screen=LOAD;}
+    if(action==5)screen=CONFIG;
+    if(action==12&&readChart())screen=GRAPH;
+    if(action==2)screen=LOG;
+    if(action==11)audioStopVoice();
+    if(action==8)hidden=1;
+    if(action==9&&cur==high)quickExists=saveState(ROOT "save.bin",&pages[cur%64],state==2?-(cur+1):cur+1);
+    if(action==10){
+     int num;Page loaded={0};
+     if(loadState(ROOT "save.bin",&loaded,&num)){cur=high=0;pages[0]=loaded;state=resumePage(&loaded,num);}
+    }
+   }else quick=(quick+dx+dy+9)%9;
+   k=0;
+  }else if(!title&&hidden&&k){hidden=0;dirty=1;k=0;}
+  else if(!title&&(k&HidNpadButton_Minus)){title=1;dirty=1;k=0;audioStopVoice();}
+  else if(title&&(k&HidNpadButton_X)){viewer=viewer?0:1;k=0;dirty=1;}
+  else if(viewer){
+   if(cancel){viewer=0;dirty=1;}
+   else if(accept||dx){viewer=3-viewer;dirty=1;}
+   k=0;
+  }else if(title){
+   if(dy){choice=(choice+dy+(genericUI?4:5))%(genericUI?4:5);dirty=1;}
+   if(genericUI){
+
+    if(accept){
+     if(choice==3)break;
+     if(choice==1){int num;Page loaded={0};if(loadState(ROOT "save.bin",&loaded,&num)){
+      pages[0]=loaded;cur=high=title=0;started=1;state=resumePage(&loaded,num);}}
+     else if(choice==2){large=!large;options(1);}
+     else if(!started||state<=0){
+      memset(nums,0,sizeof nums);memset(strings,0,sizeof strings);pendingVar=-1;initNames();
+      cur=high=0;memset(pages,0,sizeof pages);state=initVM()?advance(pages):-1;
+      started=1;title=0;
+     }else title=0;
+     dirty=1;
+    }
+    accept=0;
+   }
+   if(accept){
+    if(choice==4)break;
+    systemVoice(3+choice);
+    focus=notice=0;
+    if(choice==1)screen=LOAD;
+    if(choice==2)screen=CONFIG;
+    if(choice==3)screen=EXTRA;
+    if(!choice){title=0;if(!started)state=advance(pages);started=1;}
+    dirty=1;
+   }
+   k=0;
+  }
+  u64 held=choosing||modal||screen||quick>=0||hidden?0:padGetButtons(&pad);
+  if(testPress)held=HidNpadButton_A;
+  if(k&(HidNpadButton_A|HidNpadButton_Y|HidNpadButton_X)||(held&HidNpadButton_R)){
+   int isY=(k&HidNpadButton_Y)!=0,isX=(k&HidNpadButton_X)!=0;
+   normalStep=!isY&&!isX&&!(held&HidNpadButton_R)&&!choosing&&!oldScreen&&!oldTitle;
+   int skip=(isY||isX)?50:1;
+   Page origin=pages[cur%64];
+   while(skip--){
+   if(cur<high)cur++;
+   else if(state>0){
+    Page next=pages[cur%64];state=advance(&next);
+    if(state==2)break;
+    if(state==1){fresh=normalStep;high=++cur;pages[cur%64]=next;}
+   }
+   if(state<=0)break;
+   if(isX){int moving=0;for(int i=0;i<5;i++)moving|=pages[cur%64].arc[i][0];if(moving)break;}
+   if(isY&&portraitChanged(&origin,pages+cur%64))break;
+   }
+   dirty=1;
+  }
+  if(suspended&&(title||state!=1)){
+   cur=suspended->cur;high=suspended->high;started=suspended->started;state=suspended->state;
+   screen=suspended->menu;focus=suspended->who;gallerySlot=suspended->entry;
+   endCollectionScene(pages);title=dirty=1;k=0;audioStopVoice();audioPlayBgm("bgm01");
+  }
+  if(state==2&&pendingVar>=0&&!screen&&(!choosing||accept)&&oldScreen==0){
+   dirty=1;state=openForm();
+  }
+  if(!title&&cur==high&&(k&HidNpadButton_L)){
+   if(saveState(ROOT "save.bin",&pages[cur%64],state==2?-(cur+1):cur+1))quickExists=1;
+   dirty=1;k=0;
+  }
+  if(!title&&(k&HidNpadButton_ZL)){
+   int pnum=0;Page loaded={0};
+   if(loadState(ROOT "save.bin",&loaded,&pnum)){cur=high=0;pages[0]=loaded;state=resumePage(&loaded,pnum);dirty=1;}
+   k=0;
+  }
+  if((k&HidNpadButton_B)&&cur>0&&high-cur<63){cur--;dirty=1;}
+  if(!capture&&!reveal.enabled){
+   if(!genericUI&&(oldTitle!=title||oldScreen!=screen)){
+    int swapped=title&&oldTitle&&(screen==EXTRA||oldScreen==EXTRA)&&(!screen||!oldScreen);
+    if(oldScreen==GRAPH||screen==GRAPH)transition(30,0);
+    else if(swapped)transition(48,2);
+    else if(oldTitle&&!title&&oldScreen==PLAY){
+     layer("titlepe",2,0,0);memcpy(titleBase,pixels,sizeof pixels);transition(136,6);
+    }else if(oldTitle&&oldScreen==PLAY)transition(46,3);
+    else if(title&&screen==PLAY)transition(46,4);
+    else transition(32,title?4:5);
+    hot=0;
+   }else if(!genericUI&&title&&(!screen||screen==EXTRA)&&(oldChoice!=choice||oldFocus!=focus))transition(8,1);
+  }
+  if(!title&&!screen&&slide==6&&fadeAt<fadeFrames&&k)fadeAt=fadeFrames;
+  int stepForwardFrame=0;
+  if(dirty&&!screen&&state!=2){
+   int stepForward=normalStep&&cur==oldPage+1&&state==1&&!title;
+   stepForwardFrame=stepForward&&fresh;
+   if(!title)warmCast(pages+cur%64);
+   if(stepForward)rememberFor(pages+oldPage%64,pages+cur%64);
+   else memset(&sceneFx,0,sizeof sceneFx);
+   duration=tick=0;
+   if(!title)cue(&pages[cur%64],fresh);
+   if(stepForward)planStage(pages+oldPage%64,pages+cur%64);
+   else if(!title)tick=600;
+  }
+  if(sceneFx.start&&duration&&tick<duration&&!screen&&!title&&state==1){
+   // Schedule against absolute deadlines so 16/17 ms rounding never
+   // submits the same tick twice. Allow a 2 ms lead for queue submission.
+   U age=SDL_GetTicks()-sceneFx.start;
+   U due=((tick+1)*1000ULL+59)/60;
+   if(age<due&&due-age>2)SDL_Delay(due-age-2);
+   U elapsed=(SDL_GetTicks()-sceneFx.start)*60ULL/1000;
+   if(elapsed<=(U)tick)elapsed=tick+1;
+   tick=elapsed>(U)duration?duration:(int)elapsed;
+  }
+  static U initialReads,initialDirect;
+  if(stageTest&&cur==3&&dirty){initialReads=compositor.readbacks;initialDirect=compositor.fastFrames;}
+  if(timing)preparedAt=SDL_GetTicks();
+  U drawBegin=(stageTest||timing)?SDL_GetTicks():0;
+  int faceDirty=0;
+  if(!screen&&!title){
+   U stamp=SDL_GetTicks();
+   // While a stage track is running, use its exact scheduled frame for
+   // face keys too. After the track ends continue from the same epoch.
+   faceDirty=stepForwardFrame?0:(duration&&tick<=duration?
+    advanceActingFrame(stamp,(U)tick):advanceActing(stamp));
+   faceDirty|=updatePlayingFaces(stamp,audioReady&&Mix_Playing(0));
+  }
+  static U lastIdle;
+  U now=SDL_GetTicks();
+  int quiet=!dirty&&!faceDirty&&!animated&&tick>duration&&fadeAt>=fadeFrames&&!capture&&!stageTest&&!checkStep&&state!=2&&!title;
+  static U restSince;
+  int restSlot=-1;
+  if(restEnabled&&live==1&&animated==1&&!dirty&&!hidden&&!capture&&!stageTest&&!checkStep&&!screen&&!title&&quick<0&&
+     state==1&&tick>duration&&fadeAt>=fadeFrames&&!pendingVoice&&!(audioReady&&Mix_Playing(0))){
+   for(int i=0;i<5;i++)if(storyRig[i]&&sequence[i].next>=sequence[i].count)restSlot=i;
+  }
+  if(restSlot<0)restSince=0;
+  else if(!restSince)restSince=now;
+  U restAge=restSince?now-restSince:0;
+  extern int nx_rest(int,float,unsigned,int);
+  if(restAge>=500&&!faceDirty&&now-lastIdle<33){compositor.direct=wasDirect;SDL_Delay(2);continue;}
+  int resume=restEnabled&&live==1&&animated==1&&!hidden&&!capture&&!stageTest&&!checkStep&&!screen&&!title&&quick<0&&state==1?speaker:-1;
+  int easing=nx_rest(restAge>=500?restSlot:-1,(restAge-500.f)*.06f,now,resume);
+  if(timing&&easing)fprintf(timing,"ease %d %u\n",cur+1,now);
+  static U idleSince;
+  int moving=!hidden&&!capture&&!stageTest&&!checkStep&&!screen&&!title&&quick<0&&state==1&&fadeAt>=fadeFrames&&canIdle();
+  int idle=moving&&!dirty&&tick>duration;
+  if(!moving){idleSince=0;idlePose=0;}
+  if(quiet&&now-lastIdle<(idle?33u:66u)){compositor.direct=wasDirect;SDL_Delay(4);continue;}
+  if(moving){
+   if(!idleSince)idleSince=now;
+   idleTime=now;idleGain=fminf(1.f,(now-idleSince)/420.f);idlePose=1;
+  }
+  lastIdle=now;
+  // The initial wipe already owns cleanStage. Keep the first frame on the
+  // swapchain too, and rebuild a CPU snapshot only on interruption or completion.
+  compositor.allowDirect=(!dirty||(!tick&&sceneFx.blend))&&!capture&&!title&&!screen&&!hidden&&state==1&&tick<duration&&fadeAt>=fadeFrames;
+  if(dirty&&!title&&!screen)compositor.revision++;
+  if(idle)compositor.allowDirect=1;
+  int refreshed=0;
+  if(screen==GRAPH){if(dirty)drawChart(focus);}
+  else if(state==2&&!screen){
+   if(!reveal.enabled&&(dirty||layout.age>0))drawForm();
+   if(resumeCapture){
+    resumeCapture=0;
+    panelShot("restored",0,0);
+    FILE *out=fopen(ROOT "restored.log","w");
+    if(out){fprintf(out,"%s %s %u var=%d options=%d visits=%d target=%d\n",curScene,pendingForm,pc,pendingVar,formCount,nums[129],nums[130]);fclose(out);}
+   }
+  }
+  else if(screen){if(dirty)panel(pages,cur);}
+  else if(dirty&&viewer){
+   const char *key=viewer==1?"install":"uninst";
+   texture(&preview,key);canvas(&preview);
+   if(!preview.data)label("HG-3 unavailable",80,350);
+   FILE *trace=fopen(ROOT "hg3.log",viewer==1?"w":"a");
+   if(trace){fprintf(trace,"%s.hg3 %dx%d crc=%08lx\n",key,preview.w,preview.h,crc32(0,(Bytef*)preview.data,4*preview.w*preview.h));fclose(trace);}
+  }else if(dirty&&title)titleScreen();
+  else if(!idle&&!title&&!dirty&&faceDirty&&refreshFaces(pages+cur%64,faceDirty))refreshed=1;
+  else if(!title&&(dirty||idle||faceDirty||animated||tick<=duration))render(&pages[cur%64],cur+1,cur==high?state:1);
+  if(!genericUI&&title&&!viewer&&(!screen||screen==EXTRA)&&!capture){
+   memcpy(pixels,titleBase,sizeof pixels);flakes(clockFrame++);
+  }
+
+  if(state!=2&&!title&&!screen&&!hidden){
+   static U restore[24][24];
+   int x0=160+892*15/16,y0=718*15/16;
+   if(!refreshed&&(dirty||idle||faceDirty||animated||tick<=duration)){
+    for(int i=0;i<24;i++)memcpy(restore[i],pixels[y0+i]+x0,sizeof restore[i]);
+   }else for(int i=0;i<24;i++)memcpy(pixels[y0+i]+x0,restore[i],sizeof restore[i]);
+   recordingClick=1;layer("click",((now/66)%21),892,718);recordingClick=0;
+  }
+  if(capture&&step<11){
+   if(step){
+    screen=step;focus=0;
+    if(step==LOG){
+     state=advance(pages);started=1;
+    }
+    if(step==EXTRA){uiSound(0);systemVoice(6);}
+    if(step==MUSIC)uiSound(1);
+    if(step==CG)uiSound(2);
+    if(step==10){
+     render(pages,1,state);layer("click",0,892,718);
+     Page copy={0};int num=0;
+     const char *tmp=ROOT "ui-probe-roundtrip.tmp";
+     int ok=state>0&&saveState(tmp,pages,1)&&loadState(tmp,&copy,&num)&&num==1&&!memcmp(&copy,pages,sizeof copy);
+     remove(tmp);
+     FILE *r=fopen(ROOT "roundtrip.txt","w");
+     if(r){fprintf(r,"state=%d roundtrip=%d pc=%u",state,ok,pc);fclose(r);}
+    }else{if(step==LOAD)slotPage=4;panel(pages,cur);slotPage=0;}
+   }
+   char path[150];snprintf(path,sizeof path,ROOT "ui%d.png",step);
+   png_image im={.version=PNG_IMAGE_VERSION,.format=PNG_FORMAT_RGBA,.width=1280,.height=720};
+   png_image_write_to_file(&im,path,0,pixels,0,NULL);
+   FILE *a=fopen(ROOT "audio.txt","w");
+   if(a){fprintf(a,"%d %s peak=%d se=%d%d%d channels=%d system=%d cache=%u",audioReady,lastBgm,SDL_AtomicGet(&audible),!!sounds[0],!!sounds[1],!!sounds[2],played,voicePlayed,used);fclose(a);}
+   if(step==0){
+    memcpy(frame,pixels,sizeof frame);transition(8,1);hot=1;choice=1;titleScreen();memcpy(pixels,titleBase,sizeof pixels);flakes(36);
+    fadeAt=3;compose();
+    png_image_write_to_file(&im,ROOT "hover-mid.png",0,frame,0,NULL);
+    png_image_write_to_file(&im,ROOT "hover.png",0,pixels,0,NULL);
+    choice=hot=0;fadeFrames=0;
+    screen=EXTRA;titleScreen();transition(48,2);fadeAt=11;compose();
+    png_image_write_to_file(&im,ROOT "slide-mid.png",0,frame,0,NULL);
+    screen=0;titleScreen();memcpy(frame,pixels,sizeof frame);fadeFrames=0;
+   }
+   if(step==1){
+    transition(46,3);fadeAt=14;compose();
+    png_image_write_to_file(&im,ROOT "fade-mid.png",0,frame,0,NULL);fadeFrames=0;
+   }
+   if(++step==11){screen=0;capture=0;titleScreen();}
+  }
+  U drawEnd=(stageTest||timing)?SDL_GetTicks():0;
+  if(fadeAt<fadeFrames){compose();displayed=frame;}else displayed=pixels;
+  if(gpu){
+   int verifyDirect=checkDirect&&compositor.direct&&(firstCheck||tick>=duration/2);
+   if(verifyDirect){
+    compositor.direct=compositor.allowDirect=compositor.enabled=0;
+    render(pages+cur%64,cur+1,state);layer("click",(now/66)%21,892,718);
+    compositor.enabled=compositor.direct=1;
+   }
+   if(!videoPresent(displayed,(stageTest&&cur==0&&dirty)||verifyDirect))break;
+   if(verifyDirect)checkDirect=0;
+  }else{
+  u32 stride;u8 *out=framebufferBegin(&fb,&stride);
+  if(stride==5120)memcpy(out,displayed,sizeof pixels);
+  else for(int y=0;y<720;y++)memcpy(out+y*stride,displayed[y],5120);
+  framebufferEnd(&fb);
+  }
+  if(!screen&&!title){
+   // Anchor timed gestures to the first presented image, before lookahead,
+   // diagnostic writes or queue housekeeping can delay the next frame.
+   if(stepForwardFrame)actingStart=SDL_GetTicks();
+   startPageVoice();
+  }
+  if(timing&&rangeStart&&!title&&!screen){
+   U t=SDL_GetTicks();
+   if(dirty){blendFrames=0;blendEnd=t;blendGap=0;flowFrames=flowDirect=flowMoving=0;flowStart=flowEnd=flowLast=t;flowGap=0;}
+   if(holdMs>0&&restSlot>=0&&cur+1==rangeEnd){
+    fprintf(timing,"rest %u %u %u %d\n",restAge,t-flowLast,actorDrawMs,(int)nx_variable(restSlot,"rig_eye"));
+    static const U at[]={150,1500,2600,3500};
+    if(shotCount<4&&restAge>=at[shotCount]){
+     U *tmp=malloc(960*512*sizeof(U));
+     if(tmp){
+      for(int y=0;y<512;y++)memcpy(tmp+y*960,displayed[y]+160,960*sizeof(U));
+      poseShots[shotCount++]=tmp;
+     }
+    }
+   }
+   if(lipX>=0&&live){
+    static int lastLip[5],lastEye[5],lastKey[5];
+    for(int slot=0;slot<5;slot++)if(storyRig[slot]){
+     int shape=(int)nx_variable(slot,"rig_lip");
+     FaceSequence *q=sequence+slot;
+     int currentEye=(int)nx_variable(slot,"rig_eye");
+     if(dirty||lastEye[slot]!=currentEye||lastKey[slot]!=q->next){
+      fprintf(timing,"eye %d %d %d %d %d %u %d\n",cur+1,slot,q->next,currentEye,shape,t-flowStart,tick);
+      lastEye[slot]=currentEye;lastKey[slot]=q->next;
+     }
+     if(q->count>1&&q->next>0&&shotKey[slot]!=q->next&&shotCount<4&&!compositor.direct&&
+        t-flowStart>=(U)q->at[q->next-1]*1000/60+240&&tick>=sceneFx.blend){
+      shotKey[slot]=q->next;
+      U *bufShot=malloc(960*512*sizeof(U));
+      if(bufShot){
+       for(int y=0;y<512;y++)memcpy(bufShot+y*960,displayed[y]+160,960*sizeof(U));
+       fprintf(timing,"pose %d %d %d %d %d %d %u\n",cur+1,shotCount,slot,q->next,currentEye,shape,t-flowStart);
+       poseShots[shotCount++]=bufShot;
+      }
+     }
+     if(dirty||lastLip[slot]!=shape){
+      extern unsigned nx_cut_hits(void);
+      if(slot==speaker)fprintf(timing,"raster %d %u %u %u %u\n",cur+1,t-flowStart,nx_cut_hits(),actorDrawMs,t-flowLast);
+      fprintf(timing,"actor %d %d %d %d %d %u\n",cur+1,slot,speaker,shape,talk[slot],t-flowStart);
+      lastLip[slot]=shape;
+     }
+    }
+   }
+   if(lipX>=0&&lipX<=1232&&lipY>=0&&lipY<=680&&speaker>=0&&storyRig[speaker]){
+    U hash=0;
+    for(int y=lipY;y<lipY+40;y++)hash=crc32(hash,(const unsigned char*)&displayed[y][lipX],48*4);
+    fprintf(timing,"lip %d %u %d %08x %d %u %d\n",cur+1,t-voiceStart,talk[speaker],hash,!!Mix_Playing(0),lipPosition,voiceTracked);
+   }
+   if(!dirty&&(tick<=duration||t-flowLast>=80)){
+    extern unsigned nx_pair_reuses(void);
+    fprintf(timing,"cost %d %d %u %u %u %u %u %u %u\n",cur+1,tick,t-flowLast,drawBegin-flowLast,drawEnd-drawBegin,t-drawEnd,actorDrawMs,nx_warm_stat(6),nx_pair_reuses());
+   }
+   if(sceneFx.blend&&tick<=sceneFx.blend){blendFrames++;blendEnd=t;if(t-flowLast>blendGap)blendGap=t-flowLast;}
+   flowFrames++;flowDirect+=!!compositor.direct;
+   if(tick<=duration){flowMoving++;flowEnd=t;if(t-flowLast>flowGap)flowGap=t-flowLast;}
+   flowLast=t;
+   if(dirty){extern unsigned nx_return_hits(void);fprintf(timing,"return_hits %d %u actor_ms %u\n",cur+1,nx_return_hits(),actorMs);}
+   if(dirty){extern int nx_face_rows(int);fprintf(timing,"face_rows %d %d %d %d %d\n",nx_face_rows(0),nx_face_rows(1),nx_face_rows(2),nx_face_rows(3),nx_face_rows(4));}
+   if(dirty)fprintf(timing,"background_ms=%u layers_ms=%u lookups=%d bg_waits=%d mask=%s\n",backgroundMs,actorDrawMs,prefetch.requests,prefetch.joined,pages[cur%64].fx.mask);
+  }
+  if(timing&&dirty){
+   U end=SDL_GetTicks();
+   fprintf(timing,"page=%d prep=%u draw=%u submit=%u total=%u bg=%s cast=%d wait=%u bg_hits=%d voice_hits=%u warm_hits=%u\n",cur+1,preparedAt-pageAt,drawEnd-preparedAt,end-drawEnd,end-pageAt,pages[cur%64].bg,live,prefetch.waitMs,prefetch.hits,prefetch.voiceHits,warm.hits);
+   fflush(timing);nextPress=end+800+((cur+1==rangeEnd||cur+1==holdPage)&&holdMs>0&&holdMs<=30000?holdMs:0)+(lipX>=0&&voiceChunk?voiceChunk->alen/176:0);
+   if((!rangeStart&&cur>=23)||state!=1){fclose(timing);timing=NULL;}
+  }
+  if(dirty&&!title&&!screen&&state==1&&cur==high){lookAhead(&pages[cur%64]);predictCast(&pages[cur%64]);}
+  if(stageTest&&cur==3){
+   static int frames,mid,uniqueTicks,lastTick,largestGap;
+   if(tick>lastTick){
+    if(tick-lastTick>largestGap)largestGap=tick-lastTick;
+    if(tick<duration)uniqueTicks++;
+    lastTick=tick;
+   }
+   static U drawMs,presentMs;
+   if(tick>0&&tick<duration){drawMs+=drawEnd-drawBegin;presentMs+=SDL_GetTicks()-drawEnd;}
+   frames++;
+   if(tick>0&&tick<duration)mid++;
+   if(tick>=duration){
+    FILE *f=fopen(ROOT "playback.log","w");
+    if(f){fprintf(f,"frames=%d intermediate=%d duration=%d mask=%s bg=%s draw_ms=%u present_ms=%u glyph_misses=%u glyph_calls=%u gpu=%d requests=%d hits=%d joined=%d wait_ms=%u shader=%d wipes=%d direct=%d",frames,mid,duration,pages[cur].fx.mask,pages[cur].bg,drawMs,presentMs,glyphMiss,glyphClock,gpu,prefetch.requests,prefetch.hits,prefetch.joined,prefetch.waitMs,compositor.enabled,compositor.wipes,compositor.fastFrames);fprintf(f," atlas_hits=%u uploads=%u resets=%u",compositor.hits,compositor.uploads,compositor.resets);fprintf(f," unique_mid=%d max_step=%d readbacks=%u direct_scene=%u elapsed_ms=%u",uniqueTicks,largestGap,compositor.readbacks-initialReads,compositor.fastFrames-initialDirect,SDL_GetTicks()-sceneFx.start);fclose(f);}
+    if(firstCheck){
+     png_image shot={.version=PNG_IMAGE_VERSION,.format=PNG_FORMAT_RGBA,.width=1280,.height=720};
+     png_image_write_to_file(&shot,ROOT "dialogue-end.png",0,pixels,0,NULL);
+    }
+    stageTest=0;
+   }
+  }
+  if(capture&&!screen&&!title&&duration&&(tick==0||tick==duration/2||tick==duration)){
+   FILE *trace=fopen(ROOT "animation.txt",tick==0?"w":"a");
+   if(trace){fprintf(trace,"page=%d tick=%d/%d crc=%08lx\n",cur+1,tick,duration,crc32(0,(Bytef*)pixels,sizeof pixels));fclose(trace);}
+  }
+  if(!screen&&!title&&tick>=duration&&(animated||tick==duration)&&tick<100000000)tick++;
+  if(dirty){
+   FILE *log=fopen(ROOT "status.txt","w");
+   if(log){fprintf(log,"test=%d page=%d pc=%u state=%d first=%x motion=%s fg=%s bg=%s voice=%s bgm=%s se=%s menu=%d choice=%d large=%d models=%d",test,cur+1,pc,state,pages[cur%64].text[0],pages[cur%64].motion[1],pages[cur%64].fg[1],pages[cur%64].bg,pages[cur%64].voice,pages[cur%64].bgm,pages[cur%64].se,title,choice,large,live);fclose(log);}
+   dirty=0;
+  }
+  if(duration&&!sceneFx.start&&!screen&&!title){
+   // Cold pipelines can finish long after Present returns. Start the animation
+   // clock only once its first image is ready, without reading pixels back.
+   if(compositor.direct)syncLayers();
+   sceneFx.start=stepForwardFrame?actingStart:SDL_GetTicks();
+  }
+ }
+ galleryFlush();nx_drop_pending();nx_warm_stop();stopWarm();stopPrefetch();releaseReveal();audioQuit();
+ FT_Done_Face(face);FT_Done_FreeType(lib);if(systemFont.address)plExit();
+ if(gpu)videoClose();else framebufferClose(&fb);return 0;
+}
+
+
+
+
+
+

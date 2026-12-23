@@ -1,0 +1,122 @@
+#include <time.h>
+static int slotPage,cgPage,hot,fadeFrames,fadeAt,slide,quickExists;
+static U strip[720][224];
+static U previous[720][1280],frame[720][1280];
+static U (*displayed)[1280]=frame;
+static U thumb[114][152];
+static void initNames(void){
+ FILE *f=fopen(ROOT "ui-names.dat","rb");if(!f)return;
+ int id;char value[96];
+ while(fscanf(f,"%d %95s",&id,value)==2)if((unsigned)id<1024&&!strings[id][0])strcpy(strings[id],value);
+ fclose(f);
+}
+static void snapshot(void){
+ for(int y=0;y<114;y++)for(int x=0;x<152;x++)thumb[y][x]=pixels[y*720/114][160+x*960/152];
+}
+static void savePreview(const char *path){
+ char name[160];snprintf(name,sizeof name,"%s.ui",path);
+ FILE *f=fopen(name,"wb");if(!f)return;
+ time_t now=time(NULL);struct tm *t=localtime(&now);char date[32]={0};
+ if(t)strftime(date,sizeof date,"%Y/%m/%d %H:%M:%S",t);
+ fwrite(date,1,sizeof date,f);fwrite(thumb,1,sizeof thumb,f);fclose(f);
+}
+static void showPreview(const char *path,int x,int y){
+ char name[160],date[32];snprintf(name,sizeof name,"%s.ui",path);
+ FILE *f=fopen(name,"rb");if(!f)return;
+ static U pic[114][152];
+ int ok=fread(date,1,32,f)==32&&fread(pic,1,sizeof pic,f)==sizeof pic;fclose(f);
+ if(!ok)return;
+ Texture t={&pic[0][0],152,114,"slot"};
+ paint(&t,160+(x+13)*15/16,(y+17)*15/16,143,107,0,0,152,114);
+ date[10]=date[19]=0;
+ for(int j=0;j<2;j++){U text[32];decode((unsigned char*)date+j*11,text,32);draw(text,160+(x+182)*15/16,(y+90+j*33)*15/16,17,0x344882);}
+}
+static void snow(int id,int period,int tickNo){
+ Sprite *s=sprite("title",id);if(!s||!s->t.data)return;
+ int w=s->t.w,h=s->t.h,cx=160+(s->xy[0]+w/2)*15/16,cy=(s->xy[1]+h/2)*15/16;
+ double angle=6.2831853*(tickNo%abs(period))/period;
+ int c=lround(cos(angle)*273),b=lround(sin(angle)*273);
+ for(int y=-34;y<=34;y++)for(int x=-34;x<=34;x++){
+  int u=((x*c+y*b)>>8)+w/2,v=((y*c-x*b)>>8)+h/2;
+  if((unsigned)u>=w||(unsigned)v>=h)continue;
+  U col=s->t.data[v*w+u];if(col>>24)blend(cx+x,cy+y,col,col>>24);
+ }
+}
+static void flakes(int t){
+ static const int ids[]={10,11,12,15,16,17,18,35,36,37,38};
+ static const int periods[]={120,180,-240,180,120,-120,120,-120,180,120,-240};
+ for(int i=0;i<11;i++)snow(ids[i],periods[i],t);
+}
+static void transition(int frames,int move){
+ memcpy(previous,displayed,sizeof previous);fadeFrames=frames;fadeAt=0;slide=move;
+}
+static U mixPixel(U p,U q,int a){
+ U rb=(((p&0xff00ff)*(256-a)+(q&0xff00ff)*a)>>8)&0xff00ff;
+ U g=(((p&0xff00)*(256-a)+(q&0xff00)*a)>>8)&0xff00;
+ return 0xff000000|rb|g;
+}
+static void compose(void){
+ memcpy(frame,pixels,sizeof frame);
+ if(fadeAt>=fadeFrames)return;
+ int t=++fadeAt;
+ if(slide==6){
+  // The name-entry background is shown only while leaving the title.
+  for(int y=0;y<720;y++)for(int x=160;x<1120;x++){
+   U bg=titleBase[y][x];
+   if(t<=40)bg=mixPixel(bg,0xffffffff,(40-t)*128/40);
+   frame[y][x]=t<=120?mixPixel(previous[y][x],bg,t*256/120):mixPixel(bg,pixels[y][x],(t-120)*256/16);
+  }
+  return;
+ }
+ if(slide==2){
+  // FES button rows leave and enter in sequence, four ticks apart.
+  for(int y=48;y<508;y++){
+   int row=(y-100)/85;if(row<0)row=0;if(row>4)row=4;
+   int u=t-4*row;int k=u<0?0:u<8?u:8;
+   int v=u-24;int j=v<0?0:v<8?v:8;
+   int offset=(j?8-j:k)*10/8;
+   for(int x=906;x<1120;x++){
+    U col=j?pixels[y][x-offset]:previous[y][x-offset];
+    frame[y][x]=mixPixel(strip[y][x-896],col,32*(j?j:8-k));
+   }
+  }
+  return;
+ }
+ int a=256*t/fadeFrames;
+ int split=slide==3?30:slide==4?16:slide==5?16:0;
+ if(split)a=t<=split?256*t/split:256*(t-split)/(fadeFrames-split);
+ for(int y=0;y<720;y++)for(int x=slide==1?906:160;x<1120;x++){
+  U p=previous[y][x],q=pixels[y][x];
+  if(split){
+   U mask=slide==5?0xffffffff:0xff000000;
+   if(t<=split)q=mask;else p=mask;
+  }
+  frame[y][x]=mixPixel(p,q,a);
+ }
+}
+static int voicePlayed;
+static void systemVoice(int type){
+ static Mix_Chunk *clip;
+ if(!audioReady)return;
+ Mix_HaltChannel(2);
+ if(clip)Mix_FreeChunk(clip);
+ char key[48];snprintf(key,sizeof key,"a_system_%03d",type);
+ clip=decodeSound(key);
+ if(clip){Mix_Volume(2,vol[1]*128/10);if(Mix_PlayChannel(2,clip,0)==2)voicePlayed=type;}
+}
+static void basicSettings(void){
+ const char *k="sys_config_basic";
+ static const int left[]={0,1,0,0,0,1,0,0,1,1,0,0,0,1,1};
+ for(int i=0;i<15;i++){
+  int id=100+200*(i/6)+2*(i%6);
+  for(int j=0;j<2;j++)layer(k,id+j+(j!=left[i]?100:0),0,0);
+ }
+ layer(k,900,0,0);layer(k,810,0,0);
+ layer(k,lipsOn?1110:1100,0,0);layer(k,lipsOn?1200:1210,0,0);
+ layer(k,eyesOn?1130:1120,0,0);layer(k,eyesOn?1220:1230,0,0);
+ text32(U"X",920,548,16,0x227d17);text32(U"Y",920,602,16,0x227d17);
+ layer("sys_config_gage",0,216,227);layer("sys_config_gage",0,216,324);
+ layer("sys_config_gage",0,389,566);layer("sys_config_num01",0,662,566);
+ text32(U"Microsoft YaHei",855,244,19,0x292521);
+ for(int i=0;i<2;i++)text32(U"メッセージ速度のサンプル",216,263+i*91,16,0x292521);
+}
