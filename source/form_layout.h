@@ -4,6 +4,7 @@ typedef struct {char key[48];int code,id,hot,time,start,end,x,y;} FormPart;
 static struct {
  char base[48],sound[48];
  int id,axis[2][32],site[16],shift[16],front,cancel,buttons,tags,pins,age;
+ int writes,store[32][3];
  FormPart tag[32],pin[16],button[16];
 } layout;
 static int formIndex(int code){
@@ -21,7 +22,13 @@ static void readLayout(void){
   const char *s=guard(line);if(!s||!*s)continue;
   revealRecord(s);
   int a,b,c;
-  if(sscanf(s,"axis %d %d %d",&a,&b,&c)==3){
+  if(sscanf(s,"basevar %47s %d %d",key,&a,&b)==3&&(unsigned)a<1024){
+   strcpy(layout.base,key);layout.id=nums[a]+b;
+  }else if(sscanf(s,"enter %d %d",&a,&b)==2&&(unsigned)a<1024){
+   nums[a]=b;
+  }else if(sscanf(s,"store %d %d %d",&a,&b,&c)==3&&(unsigned)b<1024&&layout.writes<32){
+   int *record=layout.store[layout.writes++];record[0]=a;record[1]=b;record[2]=c;
+  }else if(sscanf(s,"axis %d %d %d",&a,&b,&c)==3){
    if((unsigned)a<2&&(unsigned)b<32)layout.axis[a][b]=c;
   }else if(sscanf(s,"site %d %d",&a,&b)==2){
    if((unsigned)a<16&&(unsigned)b<32)layout.site[a]=b;
@@ -42,6 +49,10 @@ static void readLayout(void){
  if(!layout.base[0])return;
  Sprite *bg=sprite(layout.base,layout.id);
  if(!bg||!bg->t.data){layout.base[0]=0;return;}
+ for(int i=0;i<layout.buttons;i++){
+  Sprite *v=sprite(layout.button[i].key,layout.button[i].id);
+  if(!v||!v->t.data){layout.base[0]=0;layout.buttons=0;return;}
+ }
  for(int i=0;i<layout.buttons&&formCount<16;i++){
   int code=layout.button[i].code;
   if(code>=-4&&code<0&&formIndex(code)<0)formValues[formCount++]=code;
@@ -79,7 +90,7 @@ static int drawLayout(void){
  for(int i=0;i<layout.buttons;i++){
   FormPart p=layout.button[i];
   if(reveal.enabled&&reveal.code==p.code){reveal.button=p;continue;}
-  if(p.code<0||formIndex(p.code)>=0)layer(p.key,p.code==code?p.hot:p.id,0,0);
+  if(p.code<0||formIndex(p.code)>=0)layer(p.key,p.code==code?p.hot:p.id,p.x,p.y);
  }
  layout.age=moving?layout.age+1:-1;
  return 1;

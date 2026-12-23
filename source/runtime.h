@@ -13,7 +13,14 @@ typedef uint32_t U;
 typedef struct {int x,y,placed,dim;} Placement;
 typedef struct {Placement from;int move,curve,fade,first,last;} StageTrack;
 typedef struct {int time;char mask[64];StageTrack track[5];} StageEffects;
-typedef struct {U name[96],text[1024];char voice[96],bgm[96],se[96],motion[5][256],fg[5][96],bg[96];int expr[5],arc[5][5];Placement place[5];StageEffects fx;} Page;
+typedef struct {char key[96];int from,to,ticks;U revision;} MusicBus;
+typedef struct {long long sample[4];int elapsed[4];} AudioPosition;
+static void (*capturePosition)(AudioPosition*,const MusicBus*);
+static int saveCursor,restoreCursor=-1;
+static AudioPosition restorePosition;
+static int restoreMusic;
+static void (*movieEvent)(const char *);
+typedef struct {U name[96],text[1024];char voice[96],bgm[96],se[96],motion[5][256],fg[5][96],bg[96];int expr[5],arc[5][5];Placement place[5];StageEffects fx;MusicBus bus[4];} Page;
 static unsigned short cp[65536];
 static U map[256][2],maps,pc,count,base,size;
 static unsigned char *buf;
@@ -175,6 +182,7 @@ static int advance(Page *p){
     }
     if(!strncmp(cmd,"call ",5)){backgroundCall(p,cmd+5);break;}
     if(galleryPlayback&&!strncmp(cmd,"end_of_kaisou",13))return 0;
+    if(movieEvent&&(!strncmp(cmd,"movie ",6)||!strncmp(cmd,"mov ",4)))movieEvent(strchr(cmd,' ')+1);
     command(p,cmd);galleryEvent(cmd,p);captureActing(p,cmd);char k[64];
     if(sscanf(cmd,"next %55s",k)==1){
      if(!strncmp(k,"$str",4)){

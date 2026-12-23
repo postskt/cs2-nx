@@ -27,7 +27,7 @@ def prepare(sd, name, src, entry, scripts, font):
     files = {}
     if src:
         for f in src.iterdir():
-            if not f.is_file() or not re.fullmatch(r"[\w-]+\.(int|hg3|ogg|png|lpb)", f.name, re.ASCII|re.I):
+            if not f.is_file() or not re.fullmatch(r"[\w-]+\.(int|hg3|ogg|png|lpb|mpg)", f.name, re.ASCII|re.I):
                 continue
             key = f.name.lower()
             if key in files:
@@ -67,6 +67,9 @@ def prepare(sd, name, src, entry, scripts, font):
     for key,f in files.items():
         shutil.copyfile(f,dst/key)
     bundled=base/"games"/"demo"/"font.ttc"
+    if src:
+        from fes import import_forms
+        import_forms(src,dst)
     if font or bundled.is_file():
         shutil.copyfile(font or bundled,dst/"font.ttc")
     table=bytearray(131072)

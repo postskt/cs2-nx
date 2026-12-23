@@ -4,14 +4,14 @@ from pathlib import Path
 from profile_tool import prepare
 
 font,mpg=map(Path,sys.argv[1:])
-out=Path("CS2-NX-v0.1.0.zip")
+out=Path("CS2-NX-v0.2.0.zip")
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
     demo=prepare(root,"demo",None,"",[],font)
     files={p.relative_to(root).as_posix():p for p in demo.parent.parent.rglob("*") if p.is_file()}
     files["switch/cs2-nx/cs2.nro"]=Path("cs2.nro")
     files["third-party/mpg123-1.31.3.tar.bz2"]=mpg
-    for p in [Path("README.md"),Path("profile_tool.py"),*Path("notices").glob("*.txt")]:
+    for p in [Path("README.md"),Path("profile_tool.py"),Path("fes.py"),Path("movies.py"),*Path("notices").glob("*.txt")]:
         files[p.as_posix()]=p
     for p in Path("source").glob("*-LICENSE.txt"):
         files["notices/"+p.name]=p

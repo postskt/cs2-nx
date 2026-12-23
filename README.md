@@ -1,8 +1,8 @@
-# CS2 NX · v0.1.0 Preview
+# CS2 NX · v0.2.0 Preview
 
 Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释器、明文 KIF 资源读取、HG-3 解码、图层合成、OGG 播放和按游戏隔离的存档。项目与原厂无关联。
 
-**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.1.0)** · 选择 CS2-NX-v0.1.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
+**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.2.0)** · 选择 CS2-NX-v0.2.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
 
 ## 先运行自制示例
 
@@ -30,11 +30,37 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 ```
 
 - ID 只接受小写英文字母、数字、下划线和连字符。工具拒绝覆盖已有目录，成功后才切换 active.txt。重新切换时将 `cs2-nx/active.txt` 写成一行目标 ID（ASCII），重启 NRO。无需重新编译。
-- 从源目录顶层导入 .int、.hg3、.png、.ogg、.lpb。归档名用 ASCII 字母数字、下划线和连字符。仅支持明文 KIF、64 字节名称、72 字节目录项。脚本为 zlib 压缩 CatScene。默认入口 start.cst，默认优先查找按文件名逆序的 update*.int，再查 scene.int。多个 --script 从左到右优先。松散素材优先于归档。
+- 从源目录顶层导入 .int、.hg3、.png、.ogg、.mpg、.lpb。归档名用 ASCII 字母数字、下划线和连字符。仅支持明文 KIF、64 字节名称、72 字节目录项。脚本为 zlib 压缩 CatScene。默认入口 start.cst，默认优先查找按文件名逆序的 update*.int，再查 scene.int。多个 --script 从左到右优先。松散素材优先于归档。
 - `games/<id>/` 位于 SD 卡的 cs2-nx 下。entry.txt 指定入口，scripts.txt 和 mounts.txt 分别指定脚本与素材搜索顺序，每行一个文件名。save.bin、ui.cfg 与 collection*.bin 只在该目录读写。备份时保留整个目录。
 - 新游戏默认复制示例中的 Noto Sans JP。缺字时用 --font 指定自己的 TTF/TTC。仅从源码安装时请提供字体，部分模拟器缺少系统字体。默认文本编码 CP932。私有汉化字体映射需要单独适配。
 - `fex sel` 可使用游戏目录下的 CP932 choices.txt，每行写表单名、整数返回值、显示文本，用空格分隔。缺少匹配表单会停止推进。请勿随意填写分支返回值。
 - 兼容旧目录时移走 active.txt，程序回退到 sdmc:/cs2-v4/。专用 UI 所需的布局、角色索引与原始素材不随本项目分发。
+
+## v0.2.0 使用说明
+
+### FES 选择窗
+
+将解出的 .fes 放在 --source 指定的目录顶层。导入器将静态表单编译为 choices.txt 和 forms.txt，运行时由 fex sel 调用。支持 CP932 文本或 16 字节头后接 zlib 的 FES、单底图、普通和焦点帧、按钮位置、左键分支、PUSH_L、右键取消、常量变量写入和整数退出码。方向键移动，A 确认，B 取消。通用模式另有实验性触摸命中。HG-3 图像须另行提供。
+
+只支持声明式子集。脚本等待和装饰性动画不按原时间线执行。遇到动态表达式、任意子程序或复杂流程会提示 Skipped。实测一组 31 份前端脚本仅有 1 份确认窗能自动编译。复杂地图、标题和设置仍需专用配置。手工编写布局前请先备份。
+
+### OP 和 ED
+
+运行时处理 movie 文件名 与 mov 文件名，按文件名查找游戏目录内同名小写 .mpg。只支持 MPEG-PS 封装、MPEG-1 视频、可选 MP2 音频，最大 1280×720。用 A、B 或减号跳过，加号退出。当前不执行脚本中的跳过权限和音量参数。缺片会跳过。
+
+电脑安装 FFmpeg 后执行下面的命令。文件名应与脚本中的 ASCII 键一致，工具不覆盖已有文件。
+
+    python movies.py D:/cs2-nx/games/mygame C:/clips/op.mp4 C:/clips/ed.wmv
+
+工具输出 480×360、25 fps 的视频。宽屏内容加黑边。无需将 FFmpeg 放到 Switch。播放器使用 [PL_MPEG](https://github.com/phoboslab/pl_mpeg)，许可见 notices/pl_mpeg.txt。
+
+### BGM
+
+4 路独立立体声 OGG Vorbis 轨道，编号 0 到 3。示例指令 bgm 1 rain、bgm 1 vol 60、bgm 1 fade 120 0 100、bgm 1 end 60。时长按 60 Hz 脚本帧转换，音量范围 0 到 100。支持以源 PCM 样本为单位的 LOOPSTART、LOOPEND 或 LOOPLENGTH 注释。缺少有效循环区间时回到整曲循环。每页提交最终轨道状态，页内多次连续变化可能合并。
+
+### 存档
+
+先备份旧目录。新版可读 S2V1 和 S2V2，再次保存时写 S2V3。最新一次覆盖前的存档保留为 .bak。主文件缺失时尝试读取备份，校验失败时请保留损坏文件并手动恢复备份。新档包含场景游标、变量、页面状态、表单焦点、BGM 采样位置及渐变进度。脚本内容校验不一致时拒绝载入。旧档没有的轨道状态无法追溯。存档按对白页恢复，不保存历史页环形缓冲区、视频中间帧、语音解码器和瞬时骨骼状态。
 
 ## 兼容边界
 

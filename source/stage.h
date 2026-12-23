@@ -90,7 +90,7 @@ static void startPageVoice(void){
 static void cue(Page *p,int fresh){
  nx_blink(eyesOn);
  U t0=SDL_GetTicks();prepareCast(p,fresh);bindFaces(p);actorMs=SDL_GetTicks()-t0;
- audioPlayBgm(p->bgm);
+ storyMusic(p->bus);
  loadLip(p->voice);prepareVoice(p->voice,speaker>=0&&storyRig[speaker]);pcmEnvelope();
  U now=SDL_GetTicks();beginActing(p,now,fresh);
  for(int i=0;i<5;i++)trackExpression(i,now);

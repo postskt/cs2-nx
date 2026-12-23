@@ -28,7 +28,9 @@ static int resumePage(const Page *page,int num){
  if(num>=0)return 1;
  if(!pc)return -1;
  Page resume=*page;pc--;
- return advance(&resume)==2?openForm():-1;
+ int result=advance(&resume)==2?openForm():-1;
+ if(result==2&&(unsigned)restoreCursor<(unsigned)formCount)formPos=restoreCursor;
+ restoreCursor=-1;return result;
 }
 static void drawForm(void){
  memset(pixels,0,sizeof pixels);

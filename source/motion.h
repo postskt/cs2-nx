@@ -76,13 +76,27 @@ static int parseMotionFields(const char *raw,char out[8][64]){
  return f+1;
 }
 static int saveState(const char *path,const Page *page,int pageNum){
- FILE *f=fopen(path,"wb");if(!f)return 0;
- U magic=0x32563253,pnum=(U)pageNum;
+ char tmp[256],bak[256];if(strlen(path)>245)return 0;
+ snprintf(tmp,sizeof tmp,"%s.tmp",path);snprintf(bak,sizeof bak,"%s.bak",path);
+ FILE *f=fopen(tmp,"wb");if(!f)return 0;
+ U magic=0x33563253,pnum=(U)pageNum;
  int ok=fwrite(&magic,4,1,f)==1&&fwrite(curScene,64,1,f)==1&&fwrite(&pc,4,1,f)==1&&
   fwrite(&pnum,4,1,f)==1&&fwrite(nums,sizeof nums,1,f)==1&&
   fwrite(strings,sizeof strings,1,f)==1&&fwrite(page,sizeof *page,1,f)==1;
+ U script=crc32(0,buf,size),sum=crc32(0,(Bytef*)page,sizeof *page);
+ sum=crc32(sum,(Bytef*)nums,sizeof nums);sum=crc32(sum,(Bytef*)strings,sizeof strings);
+ sum=crc32(sum,(Bytef*)curScene,64);sum=crc32(sum,(Bytef*)&pc,4);sum=crc32(sum,(Bytef*)&pnum,4);
+ AudioPosition pos={0};if(capturePosition)capturePosition(&pos,page->bus);
+ int cursor=pageNum<0?saveCursor:-1;
+ sum=crc32(sum,(Bytef*)&cursor,sizeof cursor);
+ sum=crc32(sum,(Bytef*)&pos,sizeof pos);
+ ok=ok&&fwrite(&cursor,sizeof cursor,1,f)==1&&fwrite(&pos,sizeof pos,1,f)==1&&fwrite(&script,4,1,f)==1&&fwrite(&sum,4,1,f)==1;
  if(fclose(f)!=0)ok=0;
- return ok;
+ if(!ok){remove(tmp);return 0;}
+ FILE *old=fopen(path,"rb");int hadOld=old!=NULL;
+ if(old){fclose(old);remove(bak);if(rename(path,bak)){remove(tmp);return 0;}}
+ if(rename(tmp,path)){if(hadOld)rename(bak,path);remove(tmp);return 0;}
+ return 1;
 }
 // Keep S2V1/S2V2 layout. Never overwrite live VM variables on a failed read.
 typedef struct {int values[1024];char text[1024][96];Page page;} SavePayload;
@@ -92,20 +106,39 @@ static int validPageData(const Page *p){
  return 1;
 }
 static int loadState(const char *path,Page *page,int *pageNum){
- FILE *f=fopen(path,"rb");if(!f)return 0;
+ FILE *f=fopen(path,"rb");
+ if(!f&&strlen(path)<246){char bak[256];snprintf(bak,sizeof bak,"%s.bak",path);f=fopen(bak,"rb");}
+ if(!f)return 0;
  SavePayload *data=calloc(1,sizeof *data);
  U magic=0,savedPc=0,pnum=0;char sc[64]={0};
- int ok=data&&fread(&magic,4,1,f)==1&&(magic==0x31563253||magic==0x32563253)&&
+ int ok=data&&fread(&magic,4,1,f)==1&&(magic==0x31563253||magic==0x32563253||magic==0x33563253)&&
   fread(sc,64,1,f)==1&&sc[0]&&!sc[63]&&fread(&savedPc,4,1,f)==1&&
   fread(&pnum,4,1,f)==1&&pnum&&pnum!=0x80000000u&&
   fread(data->values,sizeof nums,1,f)==1&&fread(data->text,sizeof strings,1,f)==1&&
-  fread(&data->page,magic==0x31563253?offsetof(Page,place):sizeof(Page),1,f)==1&&validPageData(&data->page);
+  fread(&data->page,magic==0x31563253?offsetof(Page,place):magic==0x32563253?offsetof(Page,bus):sizeof(Page),1,f)==1&&validPageData(&data->page);
+ int cursor=-1;AudioPosition pos={0};U script=0,expected=0;
+ if(ok&&magic==0x33563253){
+  U sum=crc32(0,(Bytef*)&data->page,sizeof(Page));
+  sum=crc32(sum,(Bytef*)data->values,sizeof nums);sum=crc32(sum,(Bytef*)data->text,sizeof strings);
+  sum=crc32(sum,(Bytef*)sc,64);sum=crc32(sum,(Bytef*)&savedPc,4);sum=crc32(sum,(Bytef*)&pnum,4);
+  ok=fread(&cursor,sizeof cursor,1,f)==1&&cursor>=-1&&cursor<16;
+  sum=crc32(sum,(Bytef*)&cursor,sizeof cursor);
+  ok=ok&&fread(&pos,sizeof pos,1,f)==1;
+  sum=crc32(sum,(Bytef*)&pos,sizeof pos);
+  ok=ok&&fread(&script,4,1,f)==1&&fread(&expected,4,1,f)==1&&sum==expected;
+  for(int i=0;i<4;i++){
+   MusicBus *v=data->page.bus+i;
+   if(v->key[95]||(unsigned)v->from>100||(unsigned)v->to>100||(unsigned)v->ticks>36000)ok=0;
+  }
+ }else if(ok&&*data->page.bgm){
+  MusicBus *v=data->page.bus;strcpy(v->key,data->page.bgm);v->from=v->to=100;v->revision=1;
+ }
  fclose(f);
  for(int i=0;ok&&i<1024;i++)if(data->text[i][95])ok=0;
  if(!ok){free(data);return 0;}
  unsigned char *prior=buf;U oldSize=size,oldBase=base,oldCount=count,oldPc=pc;
  char oldScene[64];memcpy(oldScene,curScene,sizeof oldScene);buf=NULL;
- ok=scene(sc)&&savedPc<=count;
+ ok=scene(sc)&&savedPc<=count&&(magic!=0x33563253||script==crc32(0,buf,size));
  // Negative page numbers refer to the instruction immediately after fex sel.
  // Validate the marker before resumePage rewinds it. No VM side effects here.
  if(ok&&(int)pnum<0){
@@ -127,7 +160,7 @@ static int loadState(const char *path,Page *page,int *pageNum){
  }
  free(prior);pc=savedPc;*pageNum=(int)pnum;
  memcpy(nums,data->values,sizeof nums);memcpy(strings,data->text,sizeof strings);
- *page=data->page;free(data);
+ *page=data->page;free(data);restorePosition=pos;restoreMusic=1;restoreCursor=cursor;
  pendingVar=-1;pendingForm[0]=0;scriptAt=0;memset(pendingTrack,0,sizeof pendingTrack);
  return 1;
 }
@@ -142,16 +175,25 @@ static void command(Page *p,const char *s){
   }else if(n>=1)strcpy(p->voice,token);
   return;
  }
+ if(!strcmp(s,"bgm")){memset(p->bus,0,sizeof p->bus);p->bgm[0]=0;return;}
  if(!strncmp(s,"bgm ",4)){
-  char a[96]={0},b[96]={0};
-  int fields=sscanf(s+4,"%95s %95s",a,b);
-  const char *key=isdigit((unsigned char)a[0])&&!a[1]?b:a;
-  if(!strcasecmp(key,"fade")||!strcasecmp(key,"vol"))return;
-  if(fields<1||!*key||isdigit((unsigned char)*key)||!strcasecmp(key,"end")||!strcasecmp(key,"stop"))p->bgm[0]=0;
-  else strcpy(p->bgm,key);
+  char key[96]={0};int channel=0,t=0,a=100,b=100;
+  const char *q=ws(s+4);
+  if(isdigit((unsigned char)*q)){char *end;channel=strtol(q,&end,10);q=end;if((unsigned)channel>=4)return;}
+  MusicBus *v=p->bus+channel;
+  int n=sscanf(q,"%95s %d %d %d",key,&t,&a,&b);
+  if(!strcasecmp(key,"fade")){
+   if(n<3)return;
+   if(n==3){b=a;a=v->to;}
+  }else if(!strcasecmp(key,"vol")){if(n<2)return;a=b=t;t=0;}
+  else if(n<1||isdigit((unsigned char)*key)||!strcasecmp(key,"end")||!strcasecmp(key,"stop")){
+   a=v->to;b=0;if(t<=0)v->key[0]=0;
+  }else{strcpy(v->key,key);a=t>0?0:100;b=100;}
+  v->from=a<0?0:a>100?100:a;v->to=b<0?0:b>100?100:b;
+  v->ticks=t<0?0:t>36000?36000:t;v->revision++;
+  if(*v->key)strcpy(p->bgm,v->key);else p->bgm[0]=0;
   return;
  }
- if(!strcmp(s,"bgm")){p->bgm[0]=0;return;}
  if(!strncmp(s,"se ",3)){
   char a[96]={0};if(sscanf(s+3,"%95s",a)==1&&!(isdigit((unsigned char)a[0])&&!a[1]))strcpy(p->se,a);
   return;

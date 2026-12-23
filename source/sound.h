@@ -1,6 +1,7 @@
 #include <vorbis/vorbisfile.h>
 typedef struct {unsigned char *buf;size_t len,pos;OggVorbis_File vf;SDL_AudioStream *stream;} Decoder;
-static Decoder music;
+typedef struct {Decoder d;MusicBus spec;ogg_int64_t start,end;int elapsed,length;U loops;} Track;
+static Track tracks[4];
 static Mix_Chunk *sounds[3],*voiceChunk;
 static int audioReady;
 static char lastVoice[96],lastBgm[96];
@@ -39,14 +40,36 @@ static int pump(Decoder *d){
 }
 static SDL_atomic_t gain={102};
 static void musicCallback(void *data,Uint8 *out,int len){
- Decoder *d=data;memset(out,0,len);
- int loops=0;
- while(SDL_AudioStreamAvailable(d->stream)<len&&!loops){
-  if(!pump(d)){if(ov_pcm_seek(&d->vf,0)||!pump(d))loops++;}
+ memset(out,0,len);
+ int level=SDL_AtomicGet(&gain),peak=0;
+ for(int k=0;k<4;k++){
+  Track *t=tracks+k;Decoder *d=&t->d;
+  if(!d->stream||(!t->spec.to&&t->elapsed>=t->length))continue;
+  for(int off=0;off<len;){
+   Sint16 tmp[2048];int want=len-off;if(want>sizeof tmp)want=sizeof tmp;
+   for(int tries=0;SDL_AudioStreamAvailable(d->stream)<want&&tries<64;tries++){
+    ogg_int64_t left=t->end-ov_pcm_tell(&d->vf);
+    if(left<=0){if(ov_pcm_seek(&d->vf,t->start))break;left=t->end-t->start;t->loops++;}
+    char pcm[8192];int stride=ov_info(&d->vf,-1)->channels*2;
+    if(left<=0)break;
+    int n=ov_read(&d->vf,pcm,left>8192/stride?8192:(int)left*stride,0,2,1,NULL);
+    if(n<=0||SDL_AudioStreamPut(d->stream,pcm,n))break;
+   }
+   int n=SDL_AudioStreamGet(d->stream,tmp,want);if(n<=0)break;
+   Sint16 *v=(Sint16*)(out+off);
+   for(int i=0;i<n/2;i++){
+    int g=t->spec.to;
+    if(t->elapsed<t->length){
+     g=t->spec.from+(int)((long long)(g-t->spec.from)*t->elapsed/t->length);
+     if(i&1)t->elapsed++;
+    }
+    int mix=v[i]+tmp[i]*level*g/12800;
+    v[i]=mix>32767?32767:mix< -32768?-32768:mix;
+    if(abs(v[i])>peak)peak=abs(v[i]);
+   }
+   off+=n;
+  }
  }
- int n=SDL_AudioStreamGet(d->stream,out,len);
- Sint16 *v=(Sint16*)out;int peak=0,level=SDL_AtomicGet(&gain);
- for(int i=0;i<n/2;i++){v[i]=v[i]*level/128;if(abs(v[i])>peak)peak=abs(v[i]);}
  if(peak>64)SDL_AtomicSet(&audible,peak);
 }
 static Mix_Chunk *decodeSound(const char *key){
@@ -58,21 +81,70 @@ static Mix_Chunk *decodeSound(const char *key){
  if(c)c->allocated=1;else SDL_free(data);
  closeDecoder(&d);return c;
 }
+static void saveMusicPosition(AudioPosition *pos,const MusicBus *bus){
+ if(!audioReady)return;
+ Mix_HookMusic(NULL,NULL);
+ for(int i=0;i<4;i++){
+  Track *t=tracks+i;
+  if(!t->d.stream||memcmp(bus+i,&t->spec,sizeof t->spec))continue;
+  long long queued=(long long)SDL_AudioStreamAvailable(t->d.stream)*ov_info(&t->d.vf,0)->rate/176400;
+  pos->sample[i]=ov_pcm_tell(&t->d.vf)-queued;
+  pos->elapsed[i]=t->elapsed;
+ }
+ Mix_HookMusic(musicCallback,NULL);
+}
 static void audioInit(void){
+ capturePosition=saveMusicPosition;
  audioReady=SDL_Init(SDL_INIT_AUDIO)==0&&Mix_OpenAudio(44100,AUDIO_S16SYS,2,2048)==0;
  if(audioReady)Mix_Volume(-1,102);
 }
 static void audioStopBgm(void){
  if(audioReady)Mix_HookMusic(NULL,NULL);
- closeDecoder(&music);lastBgm[0]=0;
+ for(int i=0;i<4;i++)closeDecoder(&tracks[i].d);
+ memset(tracks,0,sizeof tracks);lastBgm[0]=0;
+}
+static long long loopTag(vorbis_comment *c,const char *name){
+ const char *v=vorbis_comment_query(c,(char*)name,0);return v?strtoll(v,NULL,10):0;
+}
+static void syncMusic(const MusicBus *bus){
+ if(!audioReady)return;
+ int changed=0;
+ for(int i=0;i<4;i++)if(memcmp(&tracks[i].spec,bus+i,sizeof *bus))changed=1;
+ if(!changed)return;
+ Mix_HookMusic(NULL,NULL);lastBgm[0]=0;
+ for(int i=0;i<4;i++){
+  Track *t=tracks+i;const MusicBus *v=bus+i;
+  if(!memcmp(&t->spec,v,sizeof *v))continue;
+  if(strcasecmp(t->spec.key,v->key)){
+   closeDecoder(&t->d);t->loops=0;
+   if(*v->key&&openDecoder(&t->d,v->key)){
+    vorbis_comment *c=ov_comment(&t->d.vf,0);
+    long long total=ov_pcm_total(&t->d.vf,-1),start=loopTag(c,"LOOPSTART"),end=loopTag(c,"LOOPEND"),len=loopTag(c,"LOOPLENGTH");
+    t->start=start>=0&&start<total?start:0;
+    if(!end&&len>0&&len<=total-t->start)end=t->start+len;
+    t->end=end>t->start&&end<=total?end:total;
+   }
+  }
+  t->spec=*v;t->elapsed=0;t->length=v->ticks*735;
+ }
+ Mix_HookMusic(musicCallback,NULL);
+}
+static void storyMusic(const MusicBus *bus){
+ if(!restoreMusic){syncMusic(bus);return;}
+ restoreMusic=0;audioStopBgm();syncMusic(bus);if(!audioReady)return;
+ Mix_HookMusic(NULL,NULL);
+ for(int i=0;i<4;i++){
+  Track *t=tracks+i;long long pos=restorePosition.sample[i];
+  if(!t->d.stream)continue;
+  if(pos>0&&pos<t->end)ov_pcm_seek(&t->d.vf,pos);
+  if((unsigned)restorePosition.elapsed[i]<=(unsigned)t->length)t->elapsed=restorePosition.elapsed[i];
+ }
+ Mix_HookMusic(musicCallback,NULL);
 }
 static void audioPlayBgm(const char *key){
- if(!audioReady||!strcasecmp(key,lastBgm))return;
- audioStopBgm();
- if(*key&&openDecoder(&music,key)){
-  snprintf(lastBgm,sizeof lastBgm,"%s",key);
-  Mix_HookMusic(musicCallback,&music);
- }
+ if(!audioReady||(*key&&!strcasecmp(key,lastBgm)))return;
+ MusicBus bus[4]={0};snprintf(bus->key,sizeof bus->key,"%s",key);bus->from=bus->to=100;
+ syncMusic(bus);strcpy(lastBgm,bus->key);
 }
 // Channel zero is dedicated to speech. Count stereo S16 frames even through pauses.
 static SDL_atomic_t mixedFrames;
