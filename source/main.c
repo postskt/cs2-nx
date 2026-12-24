@@ -224,9 +224,27 @@ int main(void){
  if(galleryProbe){
   fclose(galleryProbe);
   galleryInit(ROOT "extra-test/");
-  galleryMark('M',"bgm01");
-  for(screen=MUSIC;screen<=AFTER;screen++){panel(pages,0);panelShot("extra",screen,0);}
-  screen=0;entries=collectionDirty=0;
+  galleryMark('M',"bgm01");extraTrack=0;
+  FILE *report=fopen(ROOT "extra.log","w");
+  for(screen=MUSIC;screen<=AFTER;screen++){
+   panel(pages,0);panelShot("extra",screen,0);
+   FSkin *skin=extraSkin();
+   if(report)fprintf(report,"screen=%d rows=%d\n",screen,skin?skin->count:0);
+   if(screen==CG){
+    galleryMark('C',"test_cg");gallerySlot=1;
+    if(report)fprintf(report,"unlock=%d locked=%d frame=%d\n",!!galleryKey('C',0),!galleryKey('C',1),extraFrame(skin,0,0,0,0));
+    panel(pages,0);panelShot("open",screen,0);
+    cgPage=1;panel(pages,0);panelShot("next",screen,0);
+    cgPage=gallerySlot=0;
+   }
+  }
+  screen=CG;
+  for(int i=0;i<4;i++){
+   extraSwitch(1);
+   if(report)fprintf(report,"tab=%d page=%d slot=%d\n",screen,cgPage,gallerySlot);
+  }
+  if(report)fclose(report);
+  extraTrack=-1;screen=0;entries=collectionDirty=0;
  }else if(title&&!capture&&!timing&&!checkDirect&&!stageTest&&!started&&galleryInit(ROOT)){
   galleryMark('M',"bgm01");
  }
@@ -442,6 +460,14 @@ int main(void){
    int count=screen==CONFIG?4:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
    int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:dy;
    int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
+   if(screen>=MUSIC&&screen<=AFTER&&!galleryView.data){
+    int tab=!!(k&HidNpadButton_ZR)-!!(k&HidNpadButton_ZL);
+    if(tab){extraSwitch(tab);delta=pg=dx=dy=accept=cancel=0;k=0;uiSound(0);}
+    else if(screen==MUSIC&&pg){
+     int level=vol[0]+pg;vol[0]=level<0?0:level>10?10:level;
+     if(audioReady)SDL_AtomicSet(&gain,vol[0]*128/10);
+    }
+   }
    int slots=screen==SAVE||screen==LOAD,overwrite=0;
    if(slots&&manage.ask){
     if(cancel||(accept&&!manage.yes)){slotReset();notice=0;}
@@ -537,9 +563,9 @@ int main(void){
      galleryBrowse(1);
     }else if(screen==MUSIC){
      const char *track=galleryKey('M',focus);
-     if(track)audioPlayBgm(track);
+     if(track){audioPlayBgm(track);extraTrack=focus;}
      else if(!entries){
-     char key[24];snprintf(key,sizeof key,"bgm%02d",focus<3?focus+16:focus<18?focus-2:focus+1);audioPlayBgm(key);}
+     char key[24];snprintf(key,sizeof key,"bgm%02d",focus<3?focus+16:focus<18?focus-2:focus+1);audioPlayBgm(key);extraTrack=focus;}
     }else if(screen==SAVE||screen==LOAD){
      char path[128];slotPath(path,slotPage*9+focus);
      if(screen==SAVE){

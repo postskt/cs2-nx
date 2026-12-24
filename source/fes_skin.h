@@ -1,6 +1,6 @@
 #pragma once
 // Named sprite tables. A row can inherit its atlas from a parent array.
-typedef struct {char name[48],file[48];char anchor[48];int pos,id[16];unsigned mask;} FSkinRow;
+typedef struct {char name[48],file[48];char anchor[48];int pos,id[24];unsigned mask;} FSkinRow;
 typedef struct {int size[5],n;U color[6],mask;} FTextStyle;
 static void skinLayout(FTextStyle *style,const char *args){
  int a,b,c,d,e;
@@ -17,7 +17,7 @@ static void skinLayout(FTextStyle *style,const char *args){
   style->mask|=1u<<i;style->color[i]=a|(b<<8)|(c<<16);break;
  }
 }
-typedef struct {FTextStyle text,speaker;FSkinRow row[128];int count,datePos[14],dateMask;char dateFont[48];} FSkin;
+typedef struct {char table[20][2][64];FTextStyle text,speaker;FSkinRow row[128];int count,datePos[14],dateMask;char dateFont[48];} FSkin;
 static FSkinRow *skinFind(FSkin *skin,const char *name){
  for(int i=0;i<skin->count;i++)if(!strcmp(skin->row[i].name,name))return skin->row+i;
  return NULL;
@@ -45,11 +45,11 @@ static int skinParse(FSkin *skin){
     if(n==24){n=0;break;}
     size_t len=strcspn(p," \t");
     int col=-1;
-    if(len==4&&!strncmp(p,"FILE",4))col=16;
-    else if(len==4&&!strncmp(p,"POS2",4))col=17;
+    if(len==4&&!strncmp(p,"FILE",4))col=24;
+    else if(len==4&&!strncmp(p,"POS2",4))col=25;
     else if((len==4||len==5)&&!strncmp(p,"ID.",3)&&isdigit((unsigned char)p[3])){
      char *end;long id=strtol(p+3,&end,10);
-     if(end==p+len&&id<16)col=id;
+     if(end==p+len&&id<24)col=id;
     }
     cols[n++]=col;
     p+=len;
@@ -69,6 +69,10 @@ static int skinParse(FSkin *skin){
     }
    }
   }
+  int item,state;char expr[64],extra;
+  if(sscanf(p,"thumbnail[%d] settbl %d %63s %c",&item,&state,expr,&extra)==3&&
+     (unsigned)item<20&&(state==1||state==2))
+   strcpy(skin->table[item][state-1],expr);
   if(!n)continue;
   FSkinRow r={0};
   size_t len=strcspn(p," \t");if(!len||len>=sizeof r.name)continue;
@@ -76,13 +80,13 @@ static int skinParse(FSkin *skin){
   for(int j=0;j<n;j++){
    p=ws(p);len=strcspn(p," \t");
    if(!len)break;
-   if(cols[j]==17){
+   if(cols[j]==25){
     const char *sep=memchr(p,':',len);size_t k=sep?(size_t)(sep-p):0;
     if(k&&k<sizeof r.anchor&&k+1<len&&p[k]==':'){
      char *end;long id=strtol(p+k+1,&end,10);
      if(end==p+len&&id>=0&&id<=65535){if(skinKey(r.anchor,p,k))r.pos=id;}
     }
-   }else if(cols[j]==16){
+   }else if(cols[j]==24){
     if(!skinKey(r.file,p,len))break;
    }else if(cols[j]>=0){
     char *end;long v=strtol(p,&end,10);
@@ -95,7 +99,7 @@ static int skinParse(FSkin *skin){
   if(old){
    if(*r.file)strcpy(old->file,r.file);
    if(*r.anchor){strcpy(old->anchor,r.anchor);old->pos=r.pos;}
-   for(int k=0;k<16;k++)if(r.mask&(1u<<k))old->id[k]=r.id[k];
+   for(int k=0;k<24;k++)if(r.mask&(1u<<k))old->id[k]=r.id[k];
    old->mask|=r.mask;continue;
   }
   if(skin->count==128)return 0;

@@ -108,7 +108,7 @@ static void titleScreen(void){
  if(genericUI){
   for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff28190f+(y/45)*0x010101;
   text32(U"CS2 NX",144,164,56,0xfafafa);
-  text32(U"CAT SYSTEM 2    /    PREVIEW  0.11",148,208,18,0xbce6a2);
+  text32(U"CAT SYSTEM 2    /    PREVIEW  0.12",148,208,18,0xbce6a2);
   const char32_t *items[]={U"Start / Continue",quickExists?U"Quick load":U"Quick load  (empty)",large?U"Text size   Large":U"Text size   Normal",U"Exit"};
   for(int i=0;i<4;i++){
    int y=306+i*65;
@@ -200,6 +200,7 @@ static void slotOverlay(void){
  }else label(msg,465,631);
 }
 #include "log_view.h"
+#include "extra_view.h"
 static void panel(Page *pages,int cur){
  for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff000000;
  if(screen==CG&&galleryView.data){canvas(&galleryView);return;}
@@ -262,35 +263,7 @@ static void panel(Page *pages,int cur){
   else label("X: COPY    Y: MOVE    ZR: DELETE",442,631);
  }else if(screen==LOG){
   logDraw(pages,cur);
- }else if(screen==MUSIC){
-  layer("ex_music",0,0,0);
-  for(int i=0;i<5;i++)layer("ex_music",3000+i+100*(i==2),0,0);
-  for(int i=0;i<20;i++){
-   layer("ex_music",(i==focus?1100:1000)+i,0,0);
-   Sprite *v=sprite("ex_music",(i==focus?1100:1000)+i);
-   if(entries&&!galleryKey('M',i)&&v&&v->t.data)
-    for(int y=0;y<v->t.h*15/16;y++)for(int x=0;x<v->t.w*15/16;x++)
-     blend(160+v->xy[0]*15/16+x,v->xy[1]*15/16+y,0xffffff,i==focus?90:175);
-  }
- }else{
-  const char *key=screen==CG?"ex_cgmode":screen==REPLAY?"ex_replaymode":"ex_aftermode";
-  layer(key,0,0,0);
-  for(int i=0;i<5;i++)layer(key,3000+i+100*(i==(screen==CG?0:screen==REPLAY?1:3)),0,0);
-  if(screen!=AFTER)for(int i=0;i<(screen==CG?3:2);i++)layer(key,2000+i+100*(i==cgPage),0,0);
-  for(int i=0;i<3;i++)layer(key,(focus==i?1100:1000)+i,0,0);
-  const char *thumb=screen==CG?"ex_cgmode_thumbnail":screen==REPLAY?"ex_replaymode_thumbnail":"ex_aftermode_thumbnail";
-  for(int i=0;i<(screen==CG?9:screen==REPLAY?4:3);i++){
-   Sprite *pos=sprite(key,5000+i);
-   if(!pos||!pos->t.data)continue;
-   int x=pos->xy[0],y=pos->xy[1],n=galleryGroup(focus,cgPage,i);
-   if(n<0)continue;
-   int open=galleryKey(screen==CG?'C':screen==REPLAY?'R':'A',n)!=NULL;
-   int frame=screen==CG?1000+focus*100+cgPage*9+i:n+1;
-   if(gallerySlot==i)frame+=screen==CG?1000:100;
-   layer(thumb,open?frame:0,x,y);
-   if(i==gallerySlot&&!open)text32(U">",160+x*15/16+5,y*15/16+24,19,0xab4176);
-  }
- }
+ }else if(screen>=MUSIC&&screen<=AFTER)extraPanel();
 }
 
 static void options(int write){

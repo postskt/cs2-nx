@@ -71,10 +71,10 @@ static int fCalc(FState *s,const char **q,int level,int *ok){
    if(!*ok||**q!=')'){*ok=0;return 0;}
    ++*q;
   }else{
-   int var=**q=='$';if(var)++*q;
+   int var=**q=='$'?1:**q=='\\'?2:0;if(var)++*q;
    char *end;long v=strtol(*q,&end,10);
    if(end==*q||(var&&(v<0||v>=1024))){*ok=0;return 0;}
-   value=var?s->global[v]:(int)v;*q=end;
+   value=var==2?s->local[v]:var?s->global[v]:(int)v;*q=end;
   }
   term*=value;
   if(**q=='*'){++*q;continue;}

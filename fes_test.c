@@ -50,6 +50,10 @@ int main(int argc,char **argv){
   assert(skinFind(&skin,"bg")->id[3]==48);
   r=skinFind(&skin,"slots[0]");
   assert(r&&!strcmp(r->file,"bank")&&r->id[0]==10&&r->id[3]==13&&r->id[10]==20&&r->id[13]==23);
+  assert(r->id[19]==39);
+  const char *expr=skin.table[0][0];int valid=1;
+  fes.trial.local[5]=2;fes.trial.local[12]=1;fes.trial.local[14]=9;
+  assert(fCalc(&fes.trial,&expr,0,&valid)==1209&&valid&&!*expr);
   assert(!strcmp(r->anchor,"other")&&r->pos==1100&&!skinFind(&skin,"slots[1]"));
   assert(skin.dateMask==0x2001&&skin.datePos[0]==100&&skin.datePos[13]==151);
   assert(!skinLoad(&skin,"./absent.fes")&&fes.text==parent);

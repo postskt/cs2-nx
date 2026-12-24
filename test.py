@@ -141,7 +141,7 @@ next WAIT
 #item.PUSH_L
 """+ "".join(f"if (@=={i})\n{action}\nendif\n" for i,action in enumerate(
         ["call _SYS_SAVE_FORCE","call _SYS_LOAD_FORCE","call _SYS_SYSTEM_FORCE","execfes graph"])))
-    (root/"skin.fes").write_text("""#OBJECT ID.1 ID.0
+    (root/"skin.fes").write_text(r"""#OBJECT ID.1 ID.0
 tabs[1] 72 31
 #OBJECT PRI FILE PL
 tabs 100 atlas plane
@@ -153,10 +153,13 @@ slots bank
 slots[0] 10 13
 #OBJECT ID.10 ID.13
 slots[0] 20 23
+#OBJECT ID.19
+slots[0] 39
 #OBJECT POS2 PRI
 slots[0] other:1100 90
 slots[1] ../bad:12 91
 #START
+thumbnail[0] settbl 1 \5*100+1000+\12*\14
 data ptype NUM_O2 100 digits DATE_Y:1000
 data ptype NUM_O2 151 digits DATE_S:1
 """)
@@ -250,3 +253,24 @@ with tempfile.TemporaryDirectory() as tmp:
     exe=Path(tmp)/"slot.exe"
     subprocess.run(["gcc","slot_test.c","-o",exe],check=True)
     subprocess.run([exe],cwd=tmp,check=True)
+
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    exe=root/"collection.exe"
+    (root/"extra.index").write_text("C 0 scene0\nC 1 scene1\nM 0 track0\n")
+    subprocess.run(["gcc","-I.","-x","c","-","-lz","-o",exe],input=r"""
+#include "source/runtime.h"
+#include <assert.h>
+int main(void){
+ assert(galleryInit("./")&&!galleryKey('C',0));
+ galleryMark('C',"scene0");assert(galleryFlush());
+ galleryPlayback=1;galleryMark('C',"scene1");galleryPlayback=0;
+ assert(!galleryKey('C',1)&&!collectionDirty);
+ galleryMark('M',"track0");assert(galleryFlush());
+ assert(galleryInit("./")&&galleryKey('C',0)&&galleryKey('M',0)&&!galleryKey('C',1));
+ FILE *f=fopen("collection0.bin","wb");assert(f);fclose(f);
+ assert(galleryInit("./")&&galleryKey('C',0)&&!galleryKey('M',0));
+ puts("Gallery unlock / replay isolation / backup recovery OK");
+}
+""",text=True,check=True)
+    subprocess.run([exe],cwd=root,check=True)
