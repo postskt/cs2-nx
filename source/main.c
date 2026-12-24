@@ -3,8 +3,14 @@
 #include FT_FREETYPE_H
 #include "runtime.h"
 static U pixels[720][1280];
-static FT_Face face;
+static FT_Face face,primaryFont,alternateFont;
+#include "fes_config.h"
 #include "glyph_cache.h"
+static void selectFont(void){
+ if(!alternateFont)settings.value[CFG_FONT]=0;
+ FT_Face next=settings.value[CFG_FONT]?alternateFont:primaryFont;
+ if(next!=face){face=next;memset(glyphs,0,sizeof glyphs);}
+}
 #include "video.h"
 // A premultiplied greyscale overlay for dialogue only. The first byte is
 // the remaining background weight and the second is the text contribution.
@@ -60,8 +66,15 @@ typedef __CHAR32_TYPE__ char32_t;
 #include "dialogue.h"
 #include "movie.h"
 static void render(Page *p,int n,int state){
+ int alpha=settings.value[CFG_OPACITY]*255/100;
+ if(alpha&&!hidden)compositor.allowDirect=0;
  stage(p);
  if(hidden)return;
+ if(alpha){
+  FAnim fade={0};fade.pose.alpha=(FCurve){0,1,alpha,alpha};
+  animatedLayer("sys_meswnd_a",1,0,512,&fade,0);
+  if(p->name[0])animatedLayer("sys_meswnd_a",15,0,512,&fade,0);
+ }
 
  static const int icons[]={6,7,9,10,5,12,2,11,8};
  for(int i=0;i<13;i++){
@@ -72,8 +85,10 @@ static void render(Page *p,int n,int state){
  static U lastName[96],lastLine[1024];static int lastSize=-1;
  static int left[208],right[208];
  static int lastLimit=-1;
- if(lastLimit!=letterLimit||lastSize!=large||memcmp(lastName,p->name,sizeof lastName)||memcmp(lastLine,p->text,sizeof lastLine)){
-  lastLimit=letterLimit;lastSize=large;memcpy(lastName,p->name,sizeof lastName);memcpy(lastLine,p->text,sizeof lastLine);
+ static int lastStyle=-1;
+ int style=settings.value[CFG_BOLD]+2*settings.value[CFG_OUTLINE]+4*settings.value[CFG_SHADOW]+8*settings.value[CFG_FONT];
+ if(lastStyle!=style||lastLimit!=letterLimit||lastSize!=large||memcmp(lastName,p->name,sizeof lastName)||memcmp(lastLine,p->text,sizeof lastLine)){
+  lastStyle=style;lastLimit=letterLimit;lastSize=large;memcpy(lastName,p->name,sizeof lastName);memcpy(lastLine,p->text,sizeof lastLine);
   dialogueInk(p,large);
   for(int y=0;y<208;y++){
    int l=0,r=1280;
@@ -133,7 +148,9 @@ int main(void){
   if(R_FAILED(plInitialize(PlServiceType_User))||R_FAILED(plGetSharedFontByType(&systemFont,PlSharedFontType_Standard))||
      FT_New_Memory_Face(lib,systemFont.address,systemFont.size,0,&face))return 1;
  }
- audioInit();options(0);
+ primaryFont=face;
+ if(FT_New_Face(lib,ROOT "font-alt.ttc",0,&alternateFont))alternateFont=NULL;
+ audioInit();options(0);selectFont();
  FILE *sway=fopen(ROOT "procedural.stage","rb");if(sway){idleEnabled=1;fclose(sway);}
  FILE *still=fopen(ROOT "still.stage","rb"); int restEnabled=!still&&!idleEnabled;
  if(still){idleEnabled=0;fclose(still);}
@@ -166,6 +183,21 @@ int main(void){
     focus=6;
    }
    panel(pages,0);panelShot("volume",write,0);screen=focus=0;
+   FILE *styleFlag=fopen(ROOT "style.probe","rb");
+   if(styleFlag){
+    fclose(styleFlag);
+    Page sample={0};
+    memcpy(sample.name,U"Guide",sizeof U"Guide");
+    memcpy(sample.text,U"文字显示测试  Dialogue 123",sizeof U"文字显示测试  Dialogue 123");
+    render(&sample,1,1);panelShot("before",write,0);
+    screen=CONFIG;
+    if(write){
+     configPoint(860,310,1);configPoint(930,375,1);configPoint(862,435,1);
+     configPoint(518,575,1);configPoint(940,246,1);options(1);
+    }
+    panel(pages,0);panelShot("basic",write,0);screen=0;
+    render(&sample,1,1);panelShot("style",write,0);
+   }
    int normal=SDL_AtomicGet(&gain);ducking=1;applyMix();
    int low=SDL_AtomicGet(&gain);ducking=0;applyMix();
    FILE *log=fopen(ROOT "config.log","w");
@@ -174,6 +206,7 @@ int main(void){
       write,ok,values[0],values[1],values[2],values[3],values[4],eyesOn,lipsOn,normal,low,
       audioReady?Mix_Volume(0,-1):-1,audioReady?Mix_Volume(1,-1):-1);
     fprintf(log,"touch=%d groups=%d,%d msg=%d auto=%d\n",hit,settings.value[otherVoice(0)],settings.value[otherVoice(1)],settings.value[CFG_MSG],settings.value[CFG_AUTO]);
+    fprintf(log,"style=%d,%d,%d opacity=%d font=%d %s\n",settings.value[CFG_BOLD],settings.value[CFG_OUTLINE],settings.value[CFG_SHADOW],settings.value[CFG_OPACITY],settings.value[CFG_FONT],face->family_name?face->family_name:"?");
     fprintf(log,"roles=%d\n",roleCount);
     for(int i=0;i<roleCount;i++){
      const char *key=roleClips[i][0];
@@ -672,7 +705,13 @@ int main(void){
     else uiSound(2);
     accept=0;
    }
-   if(screen==CONFIG&&!focus&&!cancel&&(dx||pg)){
+   if(screen==CONFIG&&!focus&&!cancel&&(k&(HidNpadButton_StickL|HidNpadButton_StickR|HidNpadButton_ZL|HidNpadButton_ZR|HidNpadButton_Minus))){
+    if(k&HidNpadButton_StickL)settings.value[CFG_BOLD]^=1;
+    if(k&HidNpadButton_StickR)settings.value[CFG_OUTLINE]^=1;
+    if(k&HidNpadButton_Minus)settings.value[CFG_SHADOW]^=1;
+    if(k&HidNpadButton_ZL){settings.value[CFG_FONT]^=1;selectFont();}
+    if(k&HidNpadButton_ZR)settings.value[CFG_OPACITY]=(settings.value[CFG_OPACITY]+10)/10*10%110;
+   }else if(screen==CONFIG&&!focus&&!cancel&&(dx||pg)){
     int idx=dx?CFG_MSG:CFG_AUTO,v=settings.value[idx]-(dx?dx:pg);
     settings.value[idx]=v<0?0:v>10?10:v;
    }else if(screen==CONFIG&&focus>=6+roleCount&&!cancel){
@@ -1238,7 +1277,8 @@ int main(void){
   }
  }
  fReset();galleryFlush();nx_drop_pending();nx_warm_stop();stopWarm();stopPrefetch();releaseReveal();audioQuit();
- FT_Done_Face(face);FT_Done_FreeType(lib);if(systemFont.address)plExit();
+ if(alternateFont)FT_Done_Face(alternateFont);
+ FT_Done_Face(primaryFont);FT_Done_FreeType(lib);if(systemFont.address)plExit();
  if(gpu)videoClose();else framebufferClose(&fb);return 0;
 }
 

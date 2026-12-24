@@ -1,16 +1,18 @@
 #pragma once
 // Numeric settings shared by the FES VM and the host controls.
 enum { CFG_MASTER,CFG_BGM,CFG_SE,CFG_VOICE,CFG_DUCK,CFG_BLINK,CFG_LIP,
-       CFG_PLAY,CFG_SYS=CFG_PLAY+32,CFG_ROLE=CFG_SYS+3,CFG_MSG=CFG_ROLE+3,CFG_AUTO,CFG_TOTAL };
+       CFG_PLAY,CFG_SYS=CFG_PLAY+32,CFG_ROLE=CFG_SYS+3,CFG_MSG=CFG_ROLE+3,CFG_AUTO,CFG_BOLD,CFG_OUTLINE,CFG_SHADOW,CFG_OPACITY,CFG_FONT,CFG_TOTAL };
 typedef struct {int value[CFG_TOTAL];} FOptions;
 static FOptions settings;
 static void configDefaults(void){
  for(int i=0;i<CFG_TOTAL;i++)settings.value[i]=i<5?80:1;
  settings.value[CFG_MASTER]=100;
+ settings.value[CFG_BOLD]=settings.value[CFG_SHADOW]=settings.value[CFG_OPACITY]=settings.value[CFG_FONT]=0;
  for(int i=CFG_ROLE;i<CFG_MSG;i++)settings.value[i]=100;
  settings.value[CFG_MSG]=settings.value[CFG_AUTO]=4;
 }
 static int configValid(int i,int v){
+ if(i>=CFG_BOLD)return i<CFG_TOTAL&&(unsigned)v<=(i==CFG_OPACITY?100:1);
  return (unsigned)i<CFG_TOTAL&&(unsigned)v<=(i>=CFG_MSG?10:i<5||i>=CFG_ROLE?100:1);
 }
 static int configLevel(int i){
@@ -30,6 +32,7 @@ static void configRead(FILE *f,int *largeText){
  if(fread(&tag,4,1,f)!=1||tag!=0x31474643||fread(extra.value,sizeof(int),CFG_ROLE,f)!=CFG_ROLE)return;
  int levels[3];if(fread(levels,sizeof levels,1,f)==1)memcpy(extra.value+CFG_ROLE,levels,sizeof levels);
  int speed[2];if(fread(speed,sizeof speed,1,f)==1)memcpy(extra.value+CFG_MSG,speed,sizeof speed);
+ int style[5];if(fread(style,sizeof style,1,f)==1)memcpy(extra.value+CFG_BOLD,style,sizeof style);
  for(int i=0;i<CFG_TOTAL;i++)if(!configValid(i,extra.value[i]))return;
  settings=extra;
 }

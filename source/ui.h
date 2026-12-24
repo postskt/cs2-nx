@@ -414,6 +414,12 @@ static int configPoint(int x,int y,int first){
   configDrag=-1;
   if(configHit("sys_config",106,x,y))return 2;
   for(int i=0;i<2;i++)if(configHit("sys_config",100+i,x,y)){focus=i;return 1;}
+  if(!focus){
+   if(configHit(basic,810,x,y)){settings.value[CFG_FONT]^=1;selectFont();return 1;}
+   for(int i=0;i<6;i++)if(configHit(basic,500+i,x,y)){
+    settings.value[CFG_BOLD+i/2]=!(i&1);return 1;
+   }
+  }
   if(focus){
    for(int i=0;i<roleCount;i++)for(int j=0;j<5;j++){
     if(!configHit(sound,301+10*i+j,x,y))continue;
@@ -429,10 +435,10 @@ static int configPoint(int x,int y,int first){
   }else for(int i=0;i<2;i++)for(int j=0;j<2;j++){
    if(configHit(basic,1120-20*i+100*j,x,y)){settings.value[CFG_BLINK+i]=!j;return 1;}
   }
-  for(int i=0;i<(focus?5+roleCount:2);i++){
+  for(int i=0;i<(focus?5+roleCount:3);i++){
    int id=!focus?700+i:i<5?150+i:350+i-5;
    if(configHit(focus?sound:basic,id,x,y)){
-    configDrag=!focus?CFG_MSG+i:i<5?i:CFG_ROLE+i-5;
+    configDrag=!focus?(i==2?CFG_OPACITY:CFG_MSG+i):i<5?i:CFG_ROLE+i-5;
     if(focus)focus=i+1;
     break;
    }
@@ -440,12 +446,13 @@ static int configPoint(int x,int y,int first){
  }
  int slot=configDrag;if(slot<0)return 0;
  int speed=slot>=CFG_MSG;
- int id=speed?700+slot-CFG_MSG:slot<5?150+slot:350+slot-CFG_ROLE;
+ int id=slot==CFG_OPACITY?702:speed?700+slot-CFG_MSG:slot<5?150+slot:350+slot-CFG_ROLE;
  Sprite *s=sprite(speed?basic:sound,id);
  if(!s||!s->t.data||s->t.w<=23)return 0;
  int span=s->t.w-23,at=x-s->xy[0]-11;
  at=at<0?0:at>span?span:at;
- if(speed)settings.value[slot]=10-(at*10+span/2)/span;
+ if(slot==CFG_OPACITY)settings.value[slot]=(at*100+span/2)/span;
+ else if(speed)settings.value[slot]=10-(at*10+span/2)/span;
  else volumeSet(slot,(at*100+span/2)/span);
  return 1;
 }

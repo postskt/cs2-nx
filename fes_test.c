@@ -115,6 +115,14 @@ int main(int argc,char **argv){
   assert(fSetting(&fes.live,"setconf 0 messpd")&&!fSetting(&fes.live,"setconf 11 messpd"));
   assert(visibleLetters(0,0,18)==18&&visibleLetters(200,4,18)==4);
   assert(autoWait(30,4)>autoWait(30,2)&&autoWait(31,2)>autoWait(30,2));
+  assert(fSetting(&fes.live,"setconf 1 fontweight"));
+  assert(fSetting(&fes.live,"setconf 0 fshadow 0")&&fSetting(&fes.live,"setconf 1 fshadow 1"));
+  assert(fAssign(&fes.live,"\\200 = 73 << 24")&&fSetting(&fes.live,"setconf \\200 wndcolor"));
+  assert(fSetting(&fes.live,"getconf 89 wndcolor")&&fAssign(&fes.live,"\\92 = $89 >> 24"));
+  assert(fes.live.local[92]==73&&!fAssign(&fes.live,"\\92 = 1 << 32"));
+  assert(!fSetting(&fes.live,"setconf 1 fshadow 2")&&!fSetting(&fes.live,"setconf 101<<24 wndcolor"));
+  assert(fApplySettings(&fes.live)&&settings.value[CFG_BOLD]&&!settings.value[CFG_OUTLINE]&&settings.value[CFG_SHADOW]);
+  puts("FES typography / opacity byte / shift bounds OK");
   roleCount=0;
   puts("Role gain / dialogue mute / system mute / preview / restore OK");
   puts("FES settings / pending values / volume precision / legacy OK");

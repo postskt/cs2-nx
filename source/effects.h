@@ -154,7 +154,8 @@ static void basicSettings(void){
   int id=100+200*(i/6)+2*(i%6);
   for(int j=0;j<2;j++){
    char key[24];snprintf(key,sizeof key,"btn_%s[%d]",j?"off":"on",i);
-   basicPart(key,j!=left[i],id+j+(j!=left[i]?100:0));
+   int on=i>=12?settings.value[CFG_BOLD+i-12]:left[i];
+   basicPart(key,j!=on,id+j+(j!=on?100:0));
   }
  }
  basicPart("def",0,900);basicPart("font_p",0,810);
@@ -169,8 +170,16 @@ static void basicSettings(void){
   if(rail&&rail->t.data){x=rail->xy[0];y=rail->xy[1];span=rail->t.w-23;}
   layer("sys_config_gage",0,x+span*(10-settings.value[CFG_MSG+i])/10,y);
  }
- layer("sys_config_gage",0,389,566);layer("sys_config_num01",0,662,566);
- sampleText(U"Microsoft YaHei",856,244,20);
+ int opacity=settings.value[CFG_OPACITY];
+ layer("sys_config_gage",0,390+236*opacity/100,566);
+ for(int i=0;i<3;i++){
+  layer("sys_config_num01",opacity%10,675-13*i,566);
+  opacity/=10;if(!opacity)break;
+ }
+ const char *name=face->family_name?face->family_name:"Default";
+ char32_t display[20]={0};
+ for(int i=0;i<17&&name[i];i++)display[i]=(unsigned char)name[i]<128?name[i]:'?';
+ sampleText(display,856,244,16);
  sampleText(U"メッセージ速度のサンプル",216,263,16);
  sampleText(U"オートモード速度のサンプル",216,354,16);
 }

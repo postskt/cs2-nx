@@ -109,7 +109,7 @@ static int fExpr(FState *s,const char **q,int min,int depth,int eval,int *ok){
  int v=0;
  if(*p=='!'||*p=='-'||*p=='+'){
   char sign=*p++;
-  v=fExpr(s,&p,7,depth+1,eval,ok);
+  v=fExpr(s,&p,8,depth+1,eval,ok);
   if(sign=='!')v=!v;
   if(sign=='-')v=(int)(0U-(U)v);
  }else if(!strncmp(p,"_CLICK_L_",9)||!strncmp(p,"_CLICK_R_",9)){
@@ -154,8 +154,8 @@ static int fExpr(FState *s,const char **q,int min,int depth,int eval,int *ok){
   }
  }
  static const struct {const char *op;int prec;} ops[]={
-  {"||",1},{"&&",2},{"==",3},{"!=",3},{"<=",4},{">=",4},{"<",4},{">",4},
-  {"+",5},{"-",5},{"*",6},{"/",6},{"%",6},{NULL,0}};
+  {"||",1},{"&&",2},{"==",3},{"!=",3},{"<=",4},{">=",4},{"<<",5},{">>",5},{"<",4},{">",4},
+  {"+",6},{"-",6},{"*",7},{"/",7},{"%",7},{NULL,0}};
  while(*ok){
   p=ws(p);int i=0;
   while(ops[i].op&&strncmp(p,ops[i].op,strlen(ops[i].op)))i++;
@@ -168,7 +168,8 @@ static int fExpr(FState *s,const char **q,int min,int depth,int eval,int *ok){
    case 0:v=v||b;break;case 1:v=v&&b;break;
    case 2:v=v==b;break;case 3:v=v!=b;break;
    case 4:v=v<=b;break;case 5:v=v>=b;break;
-   case 6:v=v<b;break;case 7:v=v>b;break;
+   case 6:case 7:if((U)b>=32)*ok=0;else v=(int)(i==6?(U)v<<b:(U)v>>b);break;
+   case 8:v=v<b;break;case 9:v=v>b;break;
    default:if(!fOp(v,*ops[i].op,b,&v))*ok=0;
   }
  }
@@ -239,8 +240,11 @@ static int fSetting(FState *s,const char *line){
   const char *q=index;int i=fCalc(s,&q,0,&ok);
   if(!ok||*q)return 0;
   if(!strcmp(key,"play")&&(U)i<32)slot=CFG_PLAY+i;
+  if(!strcmp(key,"fshadow")&&(U)i<2)slot=CFG_OUTLINE+i;
   if(!strcmp(key,"sysplay")&&(U)i<3)slot=CFG_SYS+i;
  }else if(n==3){
+  if(!m2&&!strcmp(key,"fontweight"))slot=CFG_BOLD;
+  if(!m2&&!strcmp(key,"wndcolor"))slot=CFG_OPACITY;
   if(!m2&&!strcmp(key,"messpd"))slot=CFG_MSG;
   if(!m2&&!strcmp(key,"autospd"))slot=CFG_AUTO;
   if(!m2&&get&&(!strcmp(key,"autospd_b")||!strcmp(key,"autospd_c"))){
@@ -255,9 +259,11 @@ static int fSetting(FState *s,const char *line){
  unsigned long long bit=1ULL<<slot;
  if(get){
   int dest;if(!fInt(s,arg,&dest)||(U)dest>=1024)return 0;
-  (m2?s->local:s->global)[dest]=(s->modified&bit?s->pending.value:settings.value)[slot];
+  int v=(s->modified&bit?s->pending.value:settings.value)[slot];
+  (m2?s->local:s->global)[dest]=slot==CFG_OPACITY?(int)((U)v<<24):v;
  }else{
-  int v=fCalc(s,&arg,0,&ok);if(!ok||*arg||!configValid(slot,v))return 0;
+  int v=fCalc(s,&arg,0,&ok);if(slot==CFG_OPACITY)v=(U)v>>24;
+  if(!ok||*arg||!configValid(slot,v))return 0;
   s->pending.value[slot]=v;s->modified|=bit;
  }
  return 1;

@@ -14,14 +14,22 @@ static void dialogueRun(const U *s,int origin,int baseline,int size,int pitch,in
   for(int j=0;j<g->h;j++)for(int i=0;i<g->w;i++){
    int a=g->data[j*g->w+i],xx=l+i,yy=t+j-512;
    if(!a||xx<162||xx>=1118||yy<2||yy>=206)continue;
-   unsigned short *d=&ink[yy][xx];
-   if(a>(*d>>8))*d=(*d&255)|(a<<8);
-   // Rounded 2-pixel outline with a lighter outer diagonal.
-   for(int v=-2;v<=2;v++)for(int u=-2;u<=2;u++){
-    int r=u*u+v*v;if(r>5)continue;
-    int opacity=r==5?a*2/3:a;
-    unsigned short *q=&ink[yy+v][xx+u];
-    if(opacity>(*q&255))*q=(*q&0xff00)|opacity;
+   for(int bold=0;bold<=settings.value[CFG_BOLD];bold++){
+    if(xx+bold>=1118)break;
+    unsigned short *d=&ink[yy][xx+bold];
+    if(a>(*d>>8))*d=(*d&255)|(a<<8);
+    if(a>(*d&255))*d=(*d&0xff00)|a;
+    if(settings.value[CFG_SHADOW]){
+     unsigned short *shadow=&ink[yy+2][xx+bold+2];
+     if(a*3/4>(*shadow&255))*shadow=(*shadow&0xff00)|(a*3/4);
+    }
+    if(!settings.value[CFG_OUTLINE])continue;
+    for(int v=-2;v<=2;v++)for(int u=-2;u<=2;u++){
+     int r=u*u+v*v;if(r>5)continue;
+     int opacity=r==5?a*2/3:a;
+     unsigned short *q=&ink[yy+v][xx+bold+u];
+     if(opacity>(*q&255))*q=(*q&0xff00)|opacity;
+    }
    }
   }
   x+=advance;
