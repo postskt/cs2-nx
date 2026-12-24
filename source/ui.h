@@ -303,6 +303,12 @@ static void panel(Page *pages,int cur){
     if(focus==i+1)text32(U">",190,y*15/16+6,16,0x227d17);
    }
    rolePanel();
+   if(roleCount)for(int i=0;i<2;i++){
+    int on=settings.value[otherVoice(i)],id=331+10*i;
+    layer("sys_config_sound",id+100*on,0,0);
+    layer("sys_config_sound",id+1+100*!on,0,0);
+    if(focus==6+roleCount+i)text32(U">",821,482+i*107,16,0x227d17);
+   }
   }else basicSettings();
  }else if(screen==SAVE||screen==LOAD){
   int load=screen==LOAD,base=load?10:0;
@@ -389,4 +395,57 @@ static int soundForm(int values[5],int write){
   for(int i=0;i<5;i++)values[i]=s->local[slots[i]];
  }
  fReset();fes=*parent;free(parent);return ok;
+}
+
+static int configHit(const char *atlas,int frame,int x,int y){
+ Sprite *s=sprite(atlas,frame);
+ return s&&s->t.data&&x>=s->xy[0]&&y>=s->xy[1]&&x<s->xy[0]+s->t.w&&y<s->xy[1]+s->t.h;
+}
+static void volumeSet(int slot,int v){
+ settings.value[slot]=v<0?0:v>100?100:v;
+ if(slot==CFG_DUCK&&v>settings.value[CFG_BGM])settings.value[CFG_BGM]=settings.value[slot];
+ if(slot==CFG_BGM&&v<settings.value[CFG_DUCK])settings.value[CFG_DUCK]=settings.value[slot];
+ applyMix();
+}
+static int configDrag=-1;
+static int configPoint(int x,int y,int first){
+ const char *sound="sys_config_sound",*basic="sys_config_basic";
+ if(first){
+  configDrag=-1;
+  if(configHit("sys_config",106,x,y))return 2;
+  for(int i=0;i<2;i++)if(configHit("sys_config",100+i,x,y)){focus=i;return 1;}
+  if(focus){
+   for(int i=0;i<roleCount;i++)for(int j=0;j<5;j++){
+    if(!configHit(sound,301+10*i+j,x,y))continue;
+    focus=6+i;
+    if(j==4)previewRole(i);
+    else settings.value[(j<2?CFG_PLAY+3:CFG_SYS)+i]=!(j&1);
+    applyMix();return 1;
+   }
+   if(roleCount)for(int i=0;i<2;i++)for(int j=0;j<2;j++){
+    if(!configHit(sound,331+10*i+j,x,y))continue;
+    focus=6+roleCount+i;settings.value[otherVoice(i)]=!j;applyMix();return 1;
+   }
+  }else for(int i=0;i<2;i++)for(int j=0;j<2;j++){
+   if(configHit(basic,1120-20*i+100*j,x,y)){settings.value[CFG_BLINK+i]=!j;return 1;}
+  }
+  for(int i=0;i<(focus?5+roleCount:2);i++){
+   int id=!focus?700+i:i<5?150+i:350+i-5;
+   if(configHit(focus?sound:basic,id,x,y)){
+    configDrag=!focus?CFG_MSG+i:i<5?i:CFG_ROLE+i-5;
+    if(focus)focus=i+1;
+    break;
+   }
+  }
+ }
+ int slot=configDrag;if(slot<0)return 0;
+ int speed=slot>=CFG_MSG;
+ int id=speed?700+slot-CFG_MSG:slot<5?150+slot:350+slot-CFG_ROLE;
+ Sprite *s=sprite(speed?basic:sound,id);
+ if(!s||!s->t.data||s->t.w<=23)return 0;
+ int span=s->t.w-23,at=x-s->xy[0]-11;
+ at=at<0?0:at>span?span:at;
+ if(speed)settings.value[slot]=10-(at*10+span/2)/span;
+ else volumeSet(slot,(at*100+span/2)/span);
+ return 1;
 }

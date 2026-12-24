@@ -163,7 +163,12 @@ static void basicSettings(void){
  basicPart("emoteBtnEYE[0]",eyesOn,1120+10*eyesOn);
  basicPart("emoteBtnEYE[1]",!eyesOn,1220+10*!eyesOn);
  text32(U"X",920,548,16,0x227d17);text32(U"Y",920,602,16,0x227d17);
- layer("sys_config_gage",0,216,227);layer("sys_config_gage",0,216,324);
+ for(int i=0;i<2;i++){
+  Sprite *rail=sprite("sys_config_basic",700+i);
+  int x=85,y=227+i*97,span=222;
+  if(rail&&rail->t.data){x=rail->xy[0];y=rail->xy[1];span=rail->t.w-23;}
+  layer("sys_config_gage",0,x+span*(10-settings.value[CFG_MSG+i])/10,y);
+ }
  layer("sys_config_gage",0,389,566);layer("sys_config_num01",0,662,566);
  sampleText(U"Microsoft YaHei",856,244,20);
  sampleText(U"メッセージ速度のサンプル",216,263,16);

@@ -241,6 +241,14 @@ static int fSetting(FState *s,const char *line){
   if(!strcmp(key,"play")&&(U)i<32)slot=CFG_PLAY+i;
   if(!strcmp(key,"sysplay")&&(U)i<3)slot=CFG_SYS+i;
  }else if(n==3){
+  if(!m2&&!strcmp(key,"messpd"))slot=CFG_MSG;
+  if(!m2&&!strcmp(key,"autospd"))slot=CFG_AUTO;
+  if(!m2&&get&&(!strcmp(key,"autospd_b")||!strcmp(key,"autospd_c"))){
+   int dest;if(!fInt(s,arg,&dest)||(U)dest>=1024)return 0;
+   int speed=(s->modified&(1ULL<<CFG_AUTO)?s->pending.value:settings.value)[CFG_AUTO];
+   s->global[dest]=key[8]=='b'?autoBase(speed):autoChar(speed);
+   return 1;
+  }
   for(int i=m2?5:0;i<(m2?7:5);i++)if(!strcmp(key,names[i]))slot=i;
  }
  if(slot<0)return 0;

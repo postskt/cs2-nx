@@ -1,16 +1,17 @@
 #pragma once
 // Numeric settings shared by the FES VM and the host controls.
 enum { CFG_MASTER,CFG_BGM,CFG_SE,CFG_VOICE,CFG_DUCK,CFG_BLINK,CFG_LIP,
-       CFG_PLAY,CFG_SYS=CFG_PLAY+32,CFG_ROLE=CFG_SYS+3,CFG_TOTAL=CFG_ROLE+3 };
+       CFG_PLAY,CFG_SYS=CFG_PLAY+32,CFG_ROLE=CFG_SYS+3,CFG_MSG=CFG_ROLE+3,CFG_AUTO,CFG_TOTAL };
 typedef struct {int value[CFG_TOTAL];} FOptions;
 static FOptions settings;
 static void configDefaults(void){
  for(int i=0;i<CFG_TOTAL;i++)settings.value[i]=i<5?80:1;
  settings.value[CFG_MASTER]=100;
- for(int i=CFG_ROLE;i<CFG_TOTAL;i++)settings.value[i]=100;
+ for(int i=CFG_ROLE;i<CFG_MSG;i++)settings.value[i]=100;
+ settings.value[CFG_MSG]=settings.value[CFG_AUTO]=4;
 }
 static int configValid(int i,int v){
- return (unsigned)i<CFG_TOTAL&&(unsigned)v<=(i<5||i>=CFG_ROLE?100:1);
+ return (unsigned)i<CFG_TOTAL&&(unsigned)v<=(i>=CFG_MSG?10:i<5||i>=CFG_ROLE?100:1);
 }
 static int configLevel(int i){
  return (settings.value[i]*settings.value[CFG_MASTER]*128+5000)/10000;
@@ -28,6 +29,7 @@ static void configRead(FILE *f,int *largeText){
  FOptions extra=settings;unsigned tag;
  if(fread(&tag,4,1,f)!=1||tag!=0x31474643||fread(extra.value,sizeof(int),CFG_ROLE,f)!=CFG_ROLE)return;
  int levels[3];if(fread(levels,sizeof levels,1,f)==1)memcpy(extra.value+CFG_ROLE,levels,sizeof levels);
+ int speed[2];if(fread(speed,sizeof speed,1,f)==1)memcpy(extra.value+CFG_MSG,speed,sizeof speed);
  for(int i=0;i<CFG_TOTAL;i++)if(!configValid(i,extra.value[i]))return;
  settings=extra;
 }
@@ -49,9 +51,28 @@ static int voiceRole(const char *key){
  for(int i=0;i<roleCount;i++)if(strlen(voiceBank[i])==n&&!strncasecmp(key,voiceBank[i],n))return i;
  return -1;
 }
+static int otherVoice(int i){return CFG_PLAY+28-i;}
 static int roleGain(const char *key,int system,int audition){
  int role=voiceRole(key),level=configLevel(CFG_VOICE);
- if(role<0)return level;
+ if(role<0){
+  if(!system&&roleCount&&key&&key[0]&&key[1]&&key[2]=='_'&&isalpha((unsigned char)key[1])){
+   int bank=toupper((unsigned char)key[0]);
+   if((bank=='Z'||bank=='Y')&&!settings.value[otherVoice(bank=='Y')])return 0;
+  }
+  return level;
+ }
  if(!audition&&!settings.value[(system?CFG_SYS:CFG_PLAY+3)+role])return 0;
  return (level*settings.value[CFG_ROLE+role]+50)/100;
+}
+
+// Approximate the native base and per-character intervals in tenths and hundredths.
+static int autoBase(int v){return 4+v*2;}
+static int autoChar(int v){return 1+v;}
+static U autoWait(int count,int speed){
+ return 100*autoBase(speed)+10*autoChar(speed)*count;
+}
+static int visibleLetters(U elapsed,int delay,int count){
+ if(!delay)return count;
+ U n=1+(unsigned long long)elapsed*60/(1000*delay);
+ return n<(U)count?(int)n:count;
 }

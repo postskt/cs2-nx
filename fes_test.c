@@ -108,6 +108,13 @@ int main(int argc,char **argv){
   cfg=tmpfile();assert(cfg&&configWrite(cfg,0));rewind(cfg);configDefaults();configRead(cfg,&big);fclose(cfg);
   assert(settings.value[CFG_ROLE]==40&&!settings.value[CFG_PLAY+3]&&!settings.value[CFG_SYS+1]);
   assert(fAssign(&fes.live,"\\30++")&&fes.live.local[30]==1);
+  settings.value[otherVoice(0)]=0;
+  assert(!roleGain("ZA_scene",0,0)&&roleGain("YA_scene",0,0)>0&&roleGain("ZANY_scene",0,0)>0);
+  assert(fSetting(&fes.live,"setconf 7 autospd")&&fSetting(&fes.live,"getconf 55 autospd_b"));
+  assert(fes.live.global[55]==18&&fSetting(&fes.live,"getconf 56 autospd_c")&&fes.live.global[56]==8);
+  assert(fSetting(&fes.live,"setconf 0 messpd")&&!fSetting(&fes.live,"setconf 11 messpd"));
+  assert(visibleLetters(0,0,18)==18&&visibleLetters(200,4,18)==4);
+  assert(autoWait(30,4)>autoWait(30,2)&&autoWait(31,2)>autoWait(30,2));
   roleCount=0;
   puts("Role gain / dialogue mute / system mute / preview / restore OK");
   puts("FES settings / pending values / volume precision / legacy OK");

@@ -1,10 +1,11 @@
 // CatSystem2 dialogue coordinates use the 1024x768 design canvas.
 // Rasterize each glyph once. Low byte holds stroke coverage, high byte white ink.
 static int dialoguePixel(int n){return (n*15+8)/16;}
-static void dialogueRun(const U *s,int origin,int baseline,int size,int pitch){
+static int letterLimit=1024,autoRead;
+static void dialogueRun(const U *s,int origin,int baseline,int size,int pitch,int limit){
  FT_Set_Pixel_Sizes(face,0,size);
  int x=origin,y=baseline;
- for(;*s;s++){
+ for(;limit-->0&&*s;s++){
   if(*s==10){x=origin;y+=pitch;continue;}
   CachedGlyph *g=lookupGlyph(*s,size);if(!g)continue;
   int advance=g->advance+(g->advance>0&&size<24);
@@ -30,6 +31,6 @@ static void dialogueInk(const Page *p,int large){
  int count=0;while(count<95&&p->name[count])count++;
  int x=160+dialoguePixel(314)-count*12;
  memset(ink,0,sizeof ink);
- if(count)dialogueRun(p->name,x<164?164:x,dialoguePixel(597),24,30);
- dialogueRun(p->text,160+dialoguePixel(221),dialoguePixel(count?659:656),large?24:20,large?34:31);
+ if(count)dialogueRun(p->name,x<164?164:x,dialoguePixel(597),24,30,96);
+ dialogueRun(p->text,160+dialoguePixel(221),dialoguePixel(count?659:656),large?24:20,large?34:31,letterLimit);
 }
