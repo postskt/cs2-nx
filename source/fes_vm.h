@@ -7,7 +7,7 @@ typedef struct {
  int frame[2],id,x,y,pri,visible,enabled,button;
 } FObject;
 typedef struct {
- int clock,end;
+ int clock,end,childResult;
  int local[1024],global[1024],n,exitCode,exited,right,current;
  FObject obj[96];
  char cue[48];
@@ -16,7 +16,7 @@ typedef struct {
  char *text,*line[8192];
  int count,active,steps,failed,index[16],num,focus,arc[5];
  FState live,trial;
- char child[48];int nested,pressed;
+ char child[48],resume[64];int nested,pressed,fadeIn,fadeOut;
 } FVM;
 static FVM fes;
 static int fLabel(const char *name){
@@ -102,6 +102,8 @@ static int fExpr(FState *s,const char **q,int min,int depth,int eval,int *ok){
    if(!a||sscanf(a,"[%d]",&v)!=1){*ok=0;return 0;}
   }
   p++;
+ }else if(!strncmp(p,"_EXITCODE_",10)){
+  p+=10;v=s->childResult;
  }else if(!strncmp(p,"_FRAME_",7)){
   p+=7;v=s->clock;
  }else{
@@ -204,8 +206,12 @@ static int fRun(FState *s,const char *label,int depth){
   int fields=sscanf(l,"%63s %63s %63s %63s",obj,op,a,b);
   if(!strcmp(obj,"execfes")&&*op){
    if(strlen(op)>=sizeof fes.child)return 0;
+   fes.resume[0]=0;
+   if(ip+1<fes.count)sscanf(fes.line[ip+1],"next %63s",fes.resume);
+   s->childResult=-1;
    strcpy(fes.child,op);s->exitCode=-4;s->exited=1;return 1;
   }
+  if(!strcmp(obj,"endfes")){s->childResult=-1;continue;}
   if(fes.nested&&!strcmp(obj,"deletebgbutton"))continue;
   if(fes.nested&&!strcmp(obj,"next")&&!strcasecmp(op,"wait"))return 1;
   if(!strcmp(obj,"call")){
@@ -233,6 +239,13 @@ static int fRun(FState *s,const char *label,int depth){
   }
   if(!strcmp(obj,"keyskip")||!strcmp(obj,"baseimg")||
      !strcmp(op,"draw")||!strcmp(op,"lock")||!strcmp(op,"play"))continue;
+  if(fes.nested&&!strcmp(op,"fade")){
+   int frames,from,to;
+   if(sscanf(l,"%*s fade %d %d %d",&frames,&from,&to)==3&&frames>0&&frames<=3600){
+    if(from==0&&to==255)fes.fadeIn=frames;
+    if(from==255&&to==0)fes.fadeOut=frames;
+   }
+  }
   int at=fObject(s,obj),hit=0;
   for(int j=0;j<s->n;j++){
    FObject *o=s->obj+j;
@@ -286,7 +299,7 @@ static int fSource(const char *path){
 static int fRead(const char *path,int nested){
  if(!fSource(path))return 0;
  fes.nested=nested;
- FState *s=&fes.live;s->current=-1;s->right=-1;
+ FState *s=&fes.live;s->childResult=-1;s->current=-1;s->right=-1;
  memcpy(s->global,nums,sizeof nums);
  int mode=0;
  for(int i=0;i<fes.count;i++){
@@ -376,7 +389,7 @@ static int fInput(int index,int right,int held,int *code){
  fes.steps=0;fes.trial=fes.live;fes.trial.right=right;
  if((unsigned)index>=(unsigned)fes.num)return 0;
  fes.trial.current=fes.index[index];
- fes.child[0]=0;
+ fes.child[0]=fes.resume[0]=0;
  if(!fEvent(&fes.trial,index,right?"push_r":"push_l"))return 0;
  char label[72];
  if(held&&!fes.trial.exited&&fHandler(fes.trial.obj[fes.trial.current].name,right?"release_r":"release_l",label)){
@@ -386,4 +399,18 @@ static int fInput(int index,int right,int held,int *code){
 }
 static int fClick(int index,int right,int *code){
  return fInput(index,right,0,code)==1;
+}
+
+// Resume a suspended execfes followed by next LABEL. Keep writes private
+// until its return handler succeeds. A second child requires a fresh event.
+static int fChildReturn(int result){
+ if(!fes.child[0]||result<0)return 0;
+ char label[64];strcpy(label,fes.resume);
+ fes.child[0]=fes.resume[0]=0;fes.steps=0;
+ fes.trial.exited=0;fes.trial.exitCode=0;fes.trial.right=-1;
+ fes.trial.childResult=result;
+ if(!label[0])return 1;
+ if(!fRun(&fes.trial,label,0)||fes.child[0]||(!fes.nested&&fes.trial.exited))return 0;
+ fes.live=fes.trial;
+ return 1;
 }

@@ -213,7 +213,10 @@ int main(void){
   title=0;started=1;state=advance(pages);stageTest=1;
  }
  if(stageFlag)fclose(stageFlag);
- int panelTest=0;
+ int panelTest=0,chartProbeFrame=-1,chartOK=0,chartLevel=0,chartTick=0;
+ U *chartShots=NULL;
+ FILE *chartFlag=fopen(ROOT "chart.probe","rb");
+ if(chartFlag){fclose(chartFlag);chartShots=malloc(320*180*36*sizeof(U));}
  int checkStep=0,probeNum=0,resumeCapture=0;
  if(state>0&&loadWithLog(ROOT "resume.probe",pages,&probeNum,pages)){
   title=0;started=1;state=resumePage(pages,probeNum);
@@ -349,14 +352,15 @@ int main(void){
     k=sequenceKeys[menuTest++];
    }
   }
-  if(panelTest){
+  if(chartShots&&panelTest==8&&screen==GRAPH&&fadeAt<fadeFrames){k=0;}
+  else if(panelTest){
    int action=(panelTest+1)/2;
    if(panelTest&1){
     int slot=formIndex(-action);if(slot<0||screen)break;
     formPos=slot;layout.age=-1;drawForm();k=HidNpadButton_A;
    }else{
     if(!screen)break;
-    panelShot("system",action,screen);
+    if(!chartShots||action!=4)panelShot("system",action,screen);
     if(screen==LOAD){
      manage.op=SLOT_DELETE;manage.src=slotPage*9+focus;manage.ask=1;
      panel(pages,cur);panelShot("confirm",action,screen);slotReset();
@@ -437,7 +441,9 @@ int main(void){
     if(code<0){
      if(suspended){uiSound(2);continue;}
      if(code==-4){
-      if(readChart()||nativeChart())screen=GRAPH;else uiSound(2);
+      if((fes.active&&nativeChart())||readChart()){
+       screen=GRAPH;chartLevel=chartDepth;chartTick=fes.live.clock;
+      }else uiSound(2);
      }else{
       Sprite *base=sprite(code==-3?"sys_config":"sl_base",code==-2);
       if((base&&base->t.data)||(code==-3?configRow("bg",0):slotRow("bg",code==-2))){
@@ -711,8 +717,11 @@ int main(void){
    endCollectionScene(pages);title=dirty=1;k=0;audioStopVoice();audioPlayBgm("bgm01");
   }
   // A nested chart owns the screen, but not the parent form timeline.
-  if(oldScreen==GRAPH&&!screen&&state==2&&fes.active)
-   formEpoch=SDL_GetTicks()-(U)(((unsigned long long)fes.live.clock*1000+59)/60);
+  if(oldScreen==GRAPH&&!screen&&state==2&&fes.active){
+   chartOK=chartReturn();layout.age=0;
+   formEpoch=SDL_GetTicks()-(U)(((unsigned long long)chartTick*1000+59)/60);
+   if(chartShots)chartProbeFrame=0;
+  }
   if(oldScreen!=LOG&&screen==LOG){audioStopVoice();logOpen(cur,high);}
   if(oldScreen!=screen&&(screen==SAVE||screen==LOAD)){slotReset();slotStart();}
   if(!suspended&&state==2&&pendingVar>=0&&!screen&&!oldTitle&&(!choosing||accept)&&oldScreen==0){
@@ -729,10 +738,12 @@ int main(void){
   }
   if((k&HidNpadButton_B)&&cur>0&&high-cur<63){cur--;dirty=1;}
   if(!capture&&!reveal.enabled){
-   if(!genericUI&&(oldTitle!=title||oldScreen!=screen)){
+   if(oldScreen!=screen&&(oldScreen==GRAPH||screen==GRAPH)){
+    int frames=state==2&&fes.active?(screen==GRAPH?chartIn:chartOut):30;
+    transition(frames>0?frames:30,0);
+   }else if(!genericUI&&(oldTitle!=title||oldScreen!=screen)){
     int swapped=title&&oldTitle&&(screen==EXTRA||oldScreen==EXTRA)&&(!screen||!oldScreen);
-    if(oldScreen==GRAPH||screen==GRAPH)transition(30,0);
-    else if(swapped)transition(48,2);
+    if(swapped)transition(48,2);
     else if(oldTitle&&!title&&oldScreen==PLAY){
      layer("titlepe",2,0,0);memcpy(titleBase,pixels,sizeof pixels);transition(136,6);
     }else if(oldTitle&&oldScreen==PLAY)transition(46,3);
@@ -810,7 +821,7 @@ int main(void){
   if(dirty&&!title&&!screen)compositor.revision++;
   if(idle)compositor.allowDirect=1;
   int refreshed=0;
-  if(panelTest&&fes.active){
+  if(panelTest&&fes.active&&!(chartShots&&panelTest==8&&screen==GRAPH)){
    FILE *events=fopen(ROOT "systems.log","a");
    if(events&&screen==CONFIG){
     FSkinRow *r=configRow("tab[0]",1);
@@ -819,7 +830,10 @@ int main(void){
    if(events&&slotLoaded)fprintf(events,"saveload rows=%d anchors=%d last=%d,%d date=%x newest=%d page=%d\n",slotSkin.count,slotAnchors,slotX[8],slotY[8],slotSkin.dateMask,newestSlot,slotPage);
    if(events&&basicLoaded)fprintf(events,"basic rows=%d\n",basicSkin.count);
    if(events){fprintf(events,"step=%d screen=%d focus=%d pending=%d pc=%u\n",panelTest,screen,formPos,pendingVar,pc);fclose(events);}
-   if(++panelTest==9){panelTest=0;drawForm();panelShot("returned",formPos,0);}
+   if(++panelTest==9){
+    panelTest=0;
+    if(!chartShots){drawForm();panelShot("returned",formPos,0);}
+   }
   }
   if(screen==GRAPH){if(dirty)drawChart(focus);}
   else if(state==2&&!screen){
@@ -939,6 +953,18 @@ int main(void){
   if(stride==5120)memcpy(out,displayed,sizeof pixels);
   else for(int y=0;y<720;y++)memcpy(out+y*stride,displayed[y],5120);
   framebufferEnd(&fb);
+  }
+  if(chartProbeFrame>=0&&chartShots){
+   U *out=chartShots+320*180*chartProbeFrame;
+   for(int y=0;y<180;y++)for(int x=0;x<320;x++)out[y*320+x]=displayed[y*4][x*4]|0xff000000;
+   if(++chartProbeFrame==36){
+    png_image img={.version=PNG_IMAGE_VERSION,.format=PNG_FORMAT_RGBA,.width=320,.height=180*36};
+    int saved=png_image_write_to_file(&img,ROOT "chart-frames.png",0,chartShots,0,NULL);
+    free(chartShots);chartShots=NULL;
+    FILE *log=fopen(ROOT "chart.log","w");
+    if(log){fprintf(log,"depth=%d return=%d start=%d resume=%d focus=%d enabled=%d pc=%u frames=%d saved=%d\n",
+      chartLevel,chartOK,chartTick,fes.live.clock,formPos,fes.live.obj[fes.index[formPos]].enabled,pc,chartProbeFrame,saved);fclose(log);}
+   }
   }
   if(!screen&&!title){
    // Anchor timed gestures to the first presented image, before lookahead,

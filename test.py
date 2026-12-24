@@ -190,6 +190,24 @@ endif
 #part.PUSH_R
 exit 99
 """)
+    (root/"parent.fes").write_text(r"""#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+btn a 0 1 pl 1 1 1
+#START
+next WAIT
+#WAIT
+#btn.PUSH_L
+btn enable 0
+execfes child
+next RESUME
+#RESUME
+if (_EXITCODE_!=-1)
+\20 = _EXITCODE_
+endfes
+wait 1
+btn enable 1
+next WAIT
+endif
+""")
     (root/"compute.fes").write_text(r"""#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
 part[0] ex_cgmode_thumbnail 1000 1000 pl 1 1 1
 part[1] ex_cgmode_thumbnail 1000 1000 pl 2 1 1
@@ -221,10 +239,14 @@ BUTTON marks[2]
 #OBJECT FILE PL PRI DISP ENABLE ID.0
 marks face plane 1 1 1 0
 #START
+plane fade 17 0 255
 marks[0] settbl 0 100+(3*$44)
 marks[1] settbl 1 200+20+$44
 next WAIT
 #WAIT
+#EXIT
+plane fade 23 255 0
+exit 0
 """)
     exe=root/"fes.exe"
     subprocess.run(["gcc","-O2","fes_test.c","source/assets.c","-lz","-o",exe],check=True)

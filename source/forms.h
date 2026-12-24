@@ -4,15 +4,51 @@ static U formLabels[16][80];
 #include "reveal.h"
 #include "panel_probe.h"
 #include "fes_vm.h"
+// Retain intermediate script owners so each WAIT handler sees its child's result.
+static FVM *chartStack[5];
+static int chartDepth,chartIn,chartOut;
+static void chartClear(void){
+ while(chartDepth){
+  FVM *vm=chartStack[--chartDepth];free(vm->text);free(vm);
+ }
+}
+static int chartPush(void){
+ if(chartDepth>=5)return 0;
+ FVM *vm=malloc(sizeof *vm);if(!vm)return 0;
+ *vm=fes;chartStack[chartDepth++]=vm;memset(&fes,0,sizeof fes);return 1;
+}
+static int chartReturn(void){
+ int result=0,ok=1;
+ if(chartDepth){
+  FVM *parent=malloc(sizeof *parent);
+  if(!parent){chartClear();return 0;}
+  *parent=fes;
+  while(chartDepth){
+   FVM *vm=chartStack[--chartDepth];fes=*vm;free(vm);
+   if(fes.child[0]){
+    fes.trial=fes.live;
+    ok=fChildReturn(result);
+   }else if(fLabel("EXIT")>=0){
+    fes.steps=0;ok=fRun(&fes.live,"EXIT",0);
+    if(ok&&fes.fadeOut)chartOut=fes.fadeOut;
+   }
+   if(fes.live.exited)result=fes.live.exitCode;
+   fReset();if(!ok){chartClear();break;}
+  }
+  fes=*parent;free(parent);
+ }
+ if(!ok||!fChildReturn(result))return 0;
+ fes.focus=-1;return fFocus(formPos);
+}
 // Suspend the parent, including its script buffer, while resolving the chart.
 static int nativeChart(void){
- if(!fes.active)return 0;
+ chartClear();chartIn=chartOut=30;if(!fes.active)return 0;
  FVM *parent=malloc(sizeof *parent);if(!parent)return 0;
  *parent=fes;memset(&fes,0,sizeof fes);
  char path[180];int ok=pathFor(path,parent->child,"fes")&&fRead(path,1);
  for(int depth=0;ok&&fes.child[0]&&depth<4;depth++){
   if(!pathFor(path,fes.child,"fes")){ok=0;break;}
-  ok=fRead(path,1);
+  ok=chartPush()&&fRead(path,1);
  }
  memset(&chart,0,sizeof chart);
  if(ok&&!fes.child[0]&&fes.num){
@@ -28,6 +64,9 @@ static int nativeChart(void){
   chart.count=fes.num;
   Sprite *bg=sprite(chart.key,0);ok=ok&&bg&&bg->t.data;
  }else ok=0;
+ if(ok&&fes.fadeIn)chartIn=fes.fadeIn;
+ if(ok)ok=chartPush();
+ if(!ok)chartClear();
  fReset();fes=*parent;free(parent);return ok;
 }
 static U formEpoch;
