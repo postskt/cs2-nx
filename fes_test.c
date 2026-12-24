@@ -86,6 +86,11 @@ int main(int argc,char **argv){
   assert(fAssign(&fes.live,"\\301=20")&&fAssign(&fes.live,"$7 = \\(300+\\5) - 2 * 3"));
   assert(fes.live.global[7]==14&&!fAssign(&fes.live,"$7 /= 0")&&fes.live.global[7]==14);
   assert(!fAssign(&fes.live,"$7 = \\(1023+\\5)")&&fes.live.global[7]==14);
+  int condOK=1;
+  assert(fCondition(&fes.live,"(1 || $(1024)) && !(0 && 1/0) && 10-2==2*(1+3)",&condOK)&&condOK);
+  assert(!fCondition(&fes.live,"1 && $(1024)",&condOK)&&!condOK);
+  condOK=1;assert(!fCondition(&fes.live,"1 || (5+)",&condOK)&&!condOK);
+  assert(!fes.live.global[902]);
   puts("FES nested arithmetic / frame / indirect / rollback OK");
   assert(fRead("./chart.fes",1)&&fes.num==2);
   assert(fes.live.obj[0].frame[0]==121&&fes.live.obj[1].frame[1]==227);

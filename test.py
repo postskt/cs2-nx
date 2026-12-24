@@ -205,6 +205,14 @@ call compute
 exit \8
 endif
 #compute
+\51 = 3
+$902 = 9
+if (\(50+@)==1+2 && $(901+\5)>2*4 && (_FRAME_>=0 || 1/0))
+call calculate
+else
+exit 88
+endif
+#calculate
 \8 = (8 * \5 * 60 / 100)
 \8 += 3 + _FRAME_
 """)

@@ -72,37 +72,82 @@ static int fOp(int a,char op,int b,int *out){
  }
  return 1;
 }
-static int fCalc(FState *s,const char **q,int level,int *ok){
- if(level>12){*ok=0;return 0;}
- int sum=0,term=1;char add='+',mul='*';
- for(;;){
-  *q=ws(*q);
-  int neg=**q=='-',value;
-  if(neg||**q=='+')*q=ws(*q+1);
-  int var=**q=='$'?1:**q=='\\'?2:0;if(var)++*q;
-  if(**q=='('){
-   ++*q;value=fCalc(s,q,level+1,ok);
-   if(!*ok||**q!=')'){*ok=0;return 0;}
-   ++*q;
-  }else if(!var&&!strncmp(*q,"_FRAME_",7)){
-   value=s->clock;*q+=7;
+static int fObject(FState *,const char *);
+// Precedence climbing. Skipped operands are parsed but never dereferenced.
+static int fExpr(FState *s,const char **q,int min,int depth,int eval,int *ok){
+ if(depth>24){*ok=0;return 0;}
+ const char *p=ws(*q);
+ int v=0;
+ if(*p=='!'||*p=='-'||*p=='+'){
+  char sign=*p++;
+  v=fExpr(s,&p,7,depth+1,eval,ok);
+  if(sign=='!')v=!v;
+  if(sign=='-')v=(int)(0U-(U)v);
+ }else if(!strncmp(p,"_CLICK_L_",9)||!strncmp(p,"_CLICK_R_",9)){
+  v=s->current>=0&&(p[7]=='R')==s->right;
+  p=ws(p+9);
+  if(!strncmp(p,"==",2)||!strncmp(p,"!=",2)){
+   const char *key=ws(p+2);
+   if(isalpha((unsigned char)*key)||(*key=='_'&&strncmp(key,"_FRAME_",7))){
+    char name[48];size_t len=strcspn(key," \t)&|");
+    if(len>=sizeof name){*ok=0;return 0;}
+    memcpy(name,key,len);name[len]=0;
+    v=(eval&&v&&fObject(s,name)==s->current)^(*p=='!');
+    p=key+len;
+   }
+  }
+ }else if(*p=='@'){
+  if(eval){
+   const char *a=(U)s->current<(U)s->n?strchr(s->obj[s->current].name,'['):NULL;
+   if(!a||sscanf(a,"[%d]",&v)!=1){*ok=0;return 0;}
+  }
+  p++;
+ }else if(!strncmp(p,"_FRAME_",7)){
+  p+=7;v=s->clock;
+ }else{
+  char var=(*p=='$'||*p=='\\')?*p++:0;
+  if(*p=='('){
+   p++;v=fExpr(s,&p,1,depth+1,eval,ok);
+   if(!*ok||*p!=')'){*ok=0;return 0;}
+   p++;
   }else{
-   char *end;long v=strtol(*q,&end,10);
-   if(end==*q||v<0||v>2147483648LL){*ok=0;return 0;}
-   value=(int)v;*q=end;
+   char *end;long long n=strtoll(p,&end,10);
+   if(!isdigit((unsigned char)*p)||n>2147483648LL){*ok=0;return 0;}
+   p=end;v=(int)n;
   }
-  if(var){
-   if((U)value>=1024){*ok=0;return 0;}
-   value=var==2?s->local[value]:s->global[value];
+  if(eval&&var){
+   if((U)v>=1024){*ok=0;return 0;}
+   v=var=='$'?s->global[v]:s->local[v];
   }
-  if(neg)value=(int)(0U-(U)value);
-  if(!fOp(term,mul,value,&term)){*ok=0;return 0;}
-  *q=ws(*q);
-  if(**q&&strchr("*/%",**q)){mul=*(*q)++;continue;}
-  fOp(sum,add,term,&sum);term=1;mul='*';
-  if(**q!='+'&&**q!='-')return sum;
-  add=*(*q)++;
  }
+ static const struct {const char *op;int prec;} ops[]={
+  {"||",1},{"&&",2},{"==",3},{"!=",3},{"<=",4},{">=",4},{"<",4},{">",4},
+  {"+",5},{"-",5},{"*",6},{"/",6},{"%",6},{NULL,0}};
+ while(*ok){
+  p=ws(p);int i=0;
+  while(ops[i].op&&strncmp(p,ops[i].op,strlen(ops[i].op)))i++;
+  if(ops[i].prec<min)break;
+  p+=strlen(ops[i].op);
+  int run=eval&&!(i==0&&v)&&!(i==1&&!v);
+  int b=fExpr(s,&p,ops[i].prec+1,depth+1,run,ok);
+  if(!*ok||!eval)continue;
+  switch(i){
+   case 0:v=v||b;break;case 1:v=v&&b;break;
+   case 2:v=v==b;break;case 3:v=v!=b;break;
+   case 4:v=v<=b;break;case 5:v=v>=b;break;
+   case 6:v=v<b;break;case 7:v=v>b;break;
+   default:if(!fOp(v,*ops[i].op,b,&v))*ok=0;
+  }
+ }
+ *q=p;return v;
+}
+static int fCalc(FState *s,const char **q,int level,int *ok){
+ return fExpr(s,q,1,level,1,ok);
+}
+static int fCondition(FState *s,const char *src,int *ok){
+ int result=fCalc(s,&src,0,ok);
+ if(*src)*ok=0;
+ return *ok&&result!=0;
 }
 static int fAssign(FState *s,const char *line){
  char *end;long k=strtol(line+1,&end,10);
@@ -119,41 +164,6 @@ static int fAssign(FState *s,const char *line){
  }
  if(op!='='&&!fOp(*dest,op,value,&value))return 0;
  *dest=value;return 1;
-}
-static int fObject(FState *,const char *);
-static int fCondition(FState *s,const char *src,int *ok){
- char tmp[512];int n=0;
- while(*src){
-  if(n>480){*ok=0;return 0;}
-  if(!strncmp(src,"_CLICK_L_",9)||!strncmp(src,"_CLICK_R_",9)){
-   int right=src[7]=='R',down=s->current>=0&&right==s->right;
-   src=ws(src+9);
-   if(!strncmp(src,"==",2)||!strncmp(src,"!=",2)){
-    const char *q=ws(src+2);
-    if(isalpha((unsigned char)*q)||*q=='_'){
-     char key[48];size_t len=strcspn(q," \t)&|");
-     if(len>=sizeof key){*ok=0;return 0;}
-     memcpy(key,q,len);key[len]=0;
-     int match=down&&fObject(s,key)==s->current;
-     tmp[n++]='0'+(*src=='!'?!match:match);src=q+len;continue;
-    }
-   }
-   tmp[n++]='0'+down;
-  }else if(*src=='@'){
-   const char *name=s->current<0?NULL:strchr(s->obj[s->current].name,'[');
-   int index;
-   if(!name||sscanf(name,"[%d]",&index)!=1){*ok=0;return 0;}
-   n+=snprintf(tmp+n,32,"%d",index);src++;
-  }else if(*src=='$'||*src=='\\'){
-   int local=*src++=='\\';char *end;long i=strtol(src,&end,10);
-   if(end==src||i<0||i>=1024){*ok=0;return 0;}
-   n+=snprintf(tmp+n,32,"%d",local?s->local[i]:s->global[i]);src=end;
-  }else if(strchr("0123456789()=!<>+-&| \t",*src))tmp[n++]=*src++;
-  else{*ok=0;return 0;}
- }
- tmp[n]=0;const char *p=tmp;int result=expression(&p,0,ok,0);
- if(*p)*ok=0;
- return result;
 }
 static int fObject(FState *s,const char *name){
  if(!strcmp(name,"@"))return s->current;

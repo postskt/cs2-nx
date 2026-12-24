@@ -710,6 +710,9 @@ int main(void){
    screen=suspended->menu;focus=suspended->who;gallerySlot=suspended->entry;
    endCollectionScene(pages);title=dirty=1;k=0;audioStopVoice();audioPlayBgm("bgm01");
   }
+  // A nested chart owns the screen, but not the parent form timeline.
+  if(oldScreen==GRAPH&&!screen&&state==2&&fes.active)
+   formEpoch=SDL_GetTicks()-(U)(((unsigned long long)fes.live.clock*1000+59)/60);
   if(oldScreen!=LOG&&screen==LOG){audioStopVoice();logOpen(cur,high);}
   if(oldScreen!=screen&&(screen==SAVE||screen==LOAD)){slotReset();slotStart();}
   if(!suspended&&state==2&&pendingVar>=0&&!screen&&!oldTitle&&(!choosing||accept)&&oldScreen==0){
