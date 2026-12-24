@@ -108,7 +108,7 @@ static void titleScreen(void){
  if(genericUI){
   for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff28190f+(y/45)*0x010101;
   text32(U"CS2 NX",144,164,56,0xfafafa);
-  text32(U"CAT SYSTEM 2    /    PREVIEW  0.9",148,208,18,0xbce6a2);
+  text32(U"CAT SYSTEM 2    /    PREVIEW  0.10",148,208,18,0xbce6a2);
   const char32_t *items[]={U"Start / Continue",quickExists?U"Quick load":U"Quick load  (empty)",large?U"Text size   Large":U"Text size   Normal",U"Exit"};
   for(int i=0;i<4;i++){
    int y=306+i*65;
@@ -199,6 +199,7 @@ static void slotOverlay(void){
   label(manage.yes?"< YES >          NO":"   YES         < NO >",515,380);
  }else label(msg,465,631);
 }
+#include "log_view.h"
 static void panel(Page *pages,int cur){
  for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff000000;
  if(screen==CG&&galleryView.data){canvas(&galleryView);return;}
@@ -260,19 +261,7 @@ static void panel(Page *pages,int cur){
   else if(notice)label(notice==1?"SAVED":notice==4?"DONE":"UNAVAILABLE",530,631);
   else label("X: COPY    Y: MOVE    ZR: DELETE",442,631);
  }else if(screen==LOG){
-  layer("sys_log",0,0,0);layer("sys_log",20,0,0);
-  for(int i=0;i<4;i++){
-   int n=cur-focus/4*4-i;if(n<0||cur-n>63)break;
-   Page *p=pages+n%64;int y=146+i*142;
-   if(i==focus%4)for(int a=221;a<1018;a++)for(int b=y-30;b<y+73;b++)blend(a,b,0xffffff,42);
-   draw(p->name,230,y,19,0xffffff);
-   U line[100]={0};int j=0;
-   for(int r=0;r<3&&p->text[j];r++){
-    int l=0;while(l<28&&p->text[j]&&p->text[j]!=10)line[l++]=p->text[j++];
-    if(p->text[j]==10)j++;
-    line[l]=0;draw(line,400,y+r*28,21,0xffffff);
-   }
-  }
+  logDraw(pages,cur);
  }else if(screen==MUSIC){
   layer("ex_music",0,0,0);
   for(int i=0;i<5;i++)layer("ex_music",3000+i+100*(i==2),0,0);

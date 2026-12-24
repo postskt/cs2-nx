@@ -2,9 +2,28 @@
 extern unsigned char *asset_bytes(const char *,U *);
 #include "source/fes_vm.h"
 #include <assert.h>
+#include "source/history.h"
 #include "source/fes_skin.h"
 int main(int argc,char **argv){
  if(argc==1){
+  History h;
+  historyOpen(&h,69,69);assert(h.count==64&&h.top==60&&historyIndex(&h,63)==5);
+  historyMove(&h,-4);assert(h.top==56&&h.selected==59);
+  historyMove(&h,4);assert(h.top==60&&h.selected==63);
+  for(int i=0;i<70;i++)historyMove(&h,-1);
+  assert(!h.top&&!h.selected&&historyIndex(&h,0)==6);
+  historyOpen(&h,7,69);historyMove(&h,4);
+  assert(!h.top&&h.count==2&&h.selected==1&&historyIndex(&h,2)==-1);
+  historyOpen(&h,0,0);historyMove(&h,-1);assert(!h.selected&&h.count==1);
+  char alias[48];strcpy(strings[910],"test_log");
+  assert(skinKey(alias,"$str910",7)&&!strcmp(alias,"test_log"));
+  strcpy(strings[910],"../unsafe");assert(!skinKey(alias,"$str910",7));strings[910][0]=0;
+  FTextStyle style={0};
+  skinLayout(&style,"size 18 20 22 25 28");
+  skinLayout(&style,"vcolor 123 244 255 0 0 0");
+  skinLayout(&style,"vcolor 256 0 0");
+  assert(style.n==5&&style.size[2]==22&&style.color[3]==0xfff47b&&style.mask==8);
+  puts("History ring / page boundaries / FES atlas variable OK");
   FAnim t={0};int end=0;
   assert(fTrack(&t,"obj fade 30 0 255",10,&end));
   assert(fSample(t.pose.alpha,0,255)==0&&fSample(t.pose.alpha,25,255)==127.5f&&fSample(t.pose.alpha,40,0)==255);

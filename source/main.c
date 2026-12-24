@@ -200,10 +200,9 @@ int main(void){
   if(!timing&&state==1&&fscanf(previewFile,"%d",&target)==1&&target>0&&target<10000){
    title=0;started=1;
    for(int n=1;n<=target&&state==1;n++){
-    state=advance(pages);
-    if(state==1)cur=high=n-1;
+    Page next=pages[cur%64];state=advance(&next);
+    if(state==1){cur=high=n-1;pages[cur%64]=next;}
    }
-   pages[cur%64]=pages[0];
   }
   fclose(previewFile);
  }
@@ -230,6 +229,11 @@ int main(void){
   galleryMark('M',"bgm01");
  }
  if(!capture&&!timing&&!stageTest)movieEvent=playMovie;
+ int historyTest=-1;
+ if(!title&&state==1&&cur>=4){
+  FILE *check=fopen(ROOT "history.probe","rb");
+  if(check){fclose(check);historyTest=-2;}
+ }
  U galleryRetry=0;
  while(!movieQuit&&appletMainLoop()){
   if(collectionDirty&&(!galleryRetry||SDL_TICKS_PASSED(SDL_GetTicks(),galleryRetry)))galleryRetry=galleryFlush()?0:SDL_GetTicks()+5000;
@@ -268,6 +272,17 @@ int main(void){
    pageAt=SDL_GetTicks();
    if(cur+1>=rangeEnd){fprintf(timing,"done\n");fclose(timing);timing=NULL;break;}
   }
+  if(historyTest==-2)historyTest=0;
+  else if(historyTest>=0){
+   static const u64 keys[]={HidNpadButton_Up,HidNpadButton_L,HidNpadButton_A,HidNpadButton_R,HidNpadButton_B};
+   if((historyTest==0||historyTest==5)?screen!=0:screen!=LOG)historyTest=-1;
+   else{
+    if(historyTest>0)panelShot("history",historyTest,screen);
+    FILE *report=fopen(ROOT "history.log","a");
+    if(report){fprintf(report,"step=%d screen=%d cur=%d pc=%u top=%d selected=%d playing=%d rows=%d mixer=%d\n",historyTest,screen,cur,pc,history.top,history.selected,logPlaying,logSkin.count,audioReady&&Mix_Playing(0));fclose(report);}
+    if(historyTest==5){historyTest=-1;k=0;}else k=keys[historyTest++];
+   }
+  }
   if(testPress)k=HidNpadButton_A;
   if(menuTest==5&&menuVM.group==0&&menuVM.frame>0&&menuVM.frame<menuVM.intro)k=HidNpadButton_A;
   if(menuTest>=0&&menuVM.group==(screen==EXTRA)&&menuVM.frame>=menuVM.end[screen==EXTRA]+(screen?0:menuVM.intro)){
@@ -297,7 +312,7 @@ int main(void){
    }
   }
   if(suspended)k&=HidNpadButton_A|HidNpadButton_B|HidNpadButton_Minus|HidNpadButton_X|HidNpadButton_Y;
-  if(genericUI&&!title&&state!=2)k&=~(HidNpadButton_AnyUp|HidNpadButton_AnyDown|HidNpadButton_AnyLeft|HidNpadButton_AnyRight);
+
   if(menuVM.ready&&title&&!viewer&&(!screen||screen==EXTRA)){
    int g=screen==EXTRA;
    if(menuVM.group!=g||menuVM.frame<menuVM.end[g]+(g?0:menuVM.intro)){
@@ -394,10 +409,24 @@ int main(void){
    else if(dx||dy){focus=(focus+(dx?dx:dy)+chart.count)%chart.count;dirty=1;}
    else if(accept)playChart(focus);
    k=0;
+  }else if(screen==LOG){
+   int step=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
+   dirty=!!k;
+   if(cancel){audioStopVoice();logPlaying=-1;screen=focus=0;}
+   else if(accept){
+    Page *entry=pages+historyIndex(&history,history.selected);
+    audioStopVoice();logPlaying=-1;
+    if(entry->voice[0]){
+     audioPlayVoice(entry->voice);
+     if(audioReady&&Mix_Playing(0))logPlaying=history.selected;
+    }
+   }else if(dy||dx||step)historyMove(&history,dy?dy:4*(step?step:dx));
+   if(logPlaying>=0&&!Mix_Playing(0)){logPlaying=-1;dirty=1;}
+   k=0;
   }else if(screen){
    dirty=!!k||(menuVM.ready&&screen==EXTRA&&dirty);
-   int count=screen==CONFIG?4:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==LOG?(cur-(high>63?high-63:0)+1):screen==SAVE||screen==LOAD?9:3;
-   int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:screen==LOG?dy+4*dx:dy;
+   int count=screen==CONFIG?4:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
+   int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:dy;
    int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
    int slots=screen==SAVE||screen==LOAD,overwrite=0;
    if(slots&&manage.ask){
@@ -497,8 +526,6 @@ int main(void){
      if(track)audioPlayBgm(track);
      else if(!entries){
      char key[24];snprintf(key,sizeof key,"bgm%02d",focus<3?focus+16:focus<18?focus-2:focus+1);audioPlayBgm(key);}
-    }else if(screen==LOG){
-     audioStopVoice();audioPlayVoice(pages[(cur-focus)%64].voice);
     }else if(screen==SAVE||screen==LOAD){
      char path[128];slotPath(path,slotPage*9+focus);
      if(screen==SAVE){
@@ -516,6 +543,8 @@ int main(void){
     }
    }
    k=0;
+  }else if(!title&&state==1&&quick<0&&!hidden&&dy<0){
+   screen=LOG;k=0;dirty=1;
   }else if(!title&&(quick>=0||dy||dx)){
    static const int shortcuts[]={6,7,9,10,5,12,2,11,8};
    dirty=1;
@@ -613,6 +642,7 @@ int main(void){
    screen=suspended->menu;focus=suspended->who;gallerySlot=suspended->entry;
    endCollectionScene(pages);title=dirty=1;k=0;audioStopVoice();audioPlayBgm("bgm01");
   }
+  if(oldScreen!=LOG&&screen==LOG){audioStopVoice();logOpen(cur,high);}
   if(oldScreen!=screen&&(screen==SAVE||screen==LOAD)){slotReset();slotStart();}
   if(state==2&&pendingVar>=0&&!screen&&!oldTitle&&(!choosing||accept)&&oldScreen==0){
    dirty=1;state=openForm();
@@ -642,7 +672,7 @@ int main(void){
   }
   if(!title&&!screen&&slide==6&&fadeAt<fadeFrames&&k)fadeAt=fadeFrames;
   int stepForwardFrame=0;
-  if(dirty&&!screen&&state!=2){
+  if(dirty&&!screen&&state!=2&&oldScreen!=LOG){
    int stepForward=normalStep&&cur==oldPage+1&&state==1&&!title;
    stepForwardFrame=stepForward&&fresh;
    if(!title)warmCast(pages+cur%64);

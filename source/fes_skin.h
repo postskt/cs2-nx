@@ -1,10 +1,36 @@
 #pragma once
 // Named sprite tables. A row can inherit its atlas from a parent array.
 typedef struct {char name[48],file[48];char anchor[48];int pos,id[16];unsigned mask;} FSkinRow;
-typedef struct {FSkinRow row[128];int count,datePos[14],dateMask;char dateFont[48];} FSkin;
+typedef struct {int size[5],n;U color[6],mask;} FTextStyle;
+static void skinLayout(FTextStyle *style,const char *args){
+ int a,b,c,d,e;
+ int n=sscanf(args,"size %d %d %d %d %d",&a,&b,&c,&d,&e);
+ if(n>0){
+  int sizes[5]={a,n>1?b:0,n>2?c:0,n>3?d:0,n>4?e:0};
+  for(int j=0;j<n;j++)if(sizes[j]<8||sizes[j]>42)return;
+  memcpy(style->size,sizes,sizeof sizes);style->n=n;return;
+ }
+ char key[16];
+ if(sscanf(args,"%15s %d %d %d",key,&a,&b,&c)!=4||(unsigned)a>255||(unsigned)b>255||(unsigned)c>255)return;
+ const char *keys[]={"color","acolor","pcolor","vcolor","vacolor","vpcolor"};
+ for(int i=0;i<6;i++)if(!strcmp(keys[i],key)){
+  style->mask|=1u<<i;style->color[i]=a|(b<<8)|(c<<16);break;
+ }
+}
+typedef struct {FTextStyle text,speaker;FSkinRow row[128];int count,datePos[14],dateMask;char dateFont[48];} FSkin;
 static FSkinRow *skinFind(FSkin *skin,const char *name){
  for(int i=0;i<skin->count;i++)if(!strcmp(skin->row[i].name,name))return skin->row+i;
  return NULL;
+}
+static int skinKey(char *out,const char *p,size_t n){
+ const char *valid="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+ if(n>4&&!strncmp(p,"$str",4)){
+  char *end;long i=strtol(p+4,&end,10);
+  if(end!=p+n||i<0||i>=1024)return 0;
+  p=strings[i];n=strlen(p);
+ }
+ if(!n||n>=48||strspn(p,valid)!=n)return 0;
+ memcpy(out,p,n);out[n]=0;return 1;
 }
 static int skinParse(FSkin *skin){
  memset(skin,0,sizeof *skin);
@@ -30,6 +56,8 @@ static int skinParse(FSkin *skin){
    }
    continue;
   }
+  if(!strncmp(p,"log layout ",11))skinLayout(&skin->text,p+11);
+  if(!strncmp(p,"name layout ",12))skinLayout(&skin->speaker,p+12);
   if(!strncmp(p,"data ptype NUM_O2 ",18)){
    int id,div;char font[48],field;
    if(sscanf(p+18,"%d %47s DATE_%c:%d",&id,font,&field,&div)==4&&(unsigned)id<65536&&field){
@@ -49,14 +77,13 @@ static int skinParse(FSkin *skin){
    p=ws(p);len=strcspn(p," \t");
    if(!len)break;
    if(cols[j]==17){
-    size_t k=strspn(p,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
+    const char *sep=memchr(p,':',len);size_t k=sep?(size_t)(sep-p):0;
     if(k&&k<sizeof r.anchor&&k+1<len&&p[k]==':'){
      char *end;long id=strtol(p+k+1,&end,10);
-     if(end==p+len&&id>=0&&id<=65535){memcpy(r.anchor,p,k);r.pos=id;}
+     if(end==p+len&&id>=0&&id<=65535){if(skinKey(r.anchor,p,k))r.pos=id;}
     }
    }else if(cols[j]==16){
-    if(len>=sizeof r.file||strspn(p,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=len)break;
-    memcpy(r.file,p,len);
+    if(!skinKey(r.file,p,len))break;
    }else if(cols[j]>=0){
     char *end;long v=strtol(p,&end,10);
     if(end==p+len&&v>=0&&v<=65535){r.id[cols[j]]=v;r.mask|=1u<<cols[j];}
