@@ -9,11 +9,13 @@ typedef struct {
  FObject obj[96];
  char cue[48];
 } FState;
-static struct {
+typedef struct {
  char *text,*line[8192];
  int count,active,steps,failed,index[16],num,focus,arc[5];
  FState live,trial;
-} fes;
+ char child[48];int nested;
+} FVM;
+static FVM fes;
 static int fLabel(const char *name){
  for(int i=0;i<fes.count;i++)
   if(*fes.line[i]=='#'&&!strcasecmp(fes.line[i]+1,name))return i+1;
@@ -48,8 +50,43 @@ static int fInt(FState *s,const char *arg,int *out){
  }
  *out=(int)v;return !*end;
 }
+static int fHandler(const char *name,const char *event,char *label){
+ snprintf(label,72,"%s.%s",name,event);
+ if(fLabel(label)>=0)return 1;
+ const char *sub=strchr(name,'[');
+ if(!sub)return 0;
+ snprintf(label,72,"%.*s.%s",(int)(sub-name),name,event);
+ return fLabel(label)>=0;
+}
+static int fCalc(FState *s,const char **q,int level,int *ok){
+ if(level>12){*ok=0;return 0;}
+ U sum=0,term=1;
+ for(;;){
+  int value;
+  if(**q=='('){
+   ++*q;value=fCalc(s,q,level+1,ok);
+   if(!*ok||**q!=')'){*ok=0;return 0;}
+   ++*q;
+  }else{
+   int var=**q=='$';if(var)++*q;
+   char *end;long v=strtol(*q,&end,10);
+   if(end==*q||(var&&(v<0||v>=1024))){*ok=0;return 0;}
+   value=var?s->global[v]:(int)v;*q=end;
+  }
+  term*=value;
+  if(**q=='*'){++*q;continue;}
+  sum+=term;term=1;
+  if(**q!='+')return (int)sum;
+  ++*q;
+ }
+}
 static int fCondition(FState *s,const char *src,int *ok){
- if(!strcmp(src,"(_CLICK_R_)"))return s->right;
+ if(!strncmp(src,"(@==",4)&&s->current>=0){
+  const char *p=strchr(s->obj[s->current].name,'[');int a,b;
+  if(!p||sscanf(p,"[%d]",&a)!=1||sscanf(src,"(@==%d)",&b)!=1){*ok=0;return 0;}
+  return a==b;
+ }
+ if(!strcmp(src,"(_CLICK_R_!=0)")||!strcmp(src,"(_CLICK_R_)"))return s->right;
  char clicked[48],extra;
  if(sscanf(src,"(_CLICK_L_==%47[^)]%c",clicked,&extra)==2&&extra==')')
   return !s->right&&s->current>=0&&!strcmp(s->obj[s->current].name,clicked);
@@ -96,6 +133,18 @@ static int fRun(FState *s,const char *label,int depth){
   if(!active[level])continue;
   char obj[64]={0},op[64]={0},a[64]={0},b[64]={0};
   int fields=sscanf(l,"%63s %63s %63s %63s",obj,op,a,b);
+  if(!strcmp(obj,"execfes")&&*op){
+   if(strlen(op)>=sizeof fes.child)return 0;
+   strcpy(fes.child,op);s->exitCode=-4;s->exited=1;return 1;
+  }
+  if(fes.nested&&!strcmp(obj,"deletebgbutton"))continue;
+  if(fes.nested&&!strcmp(obj,"next")&&!strcasecmp(op,"wait"))return 1;
+  if(!strcmp(obj,"call")){
+   if(!strcmp(op,"_SYS_FEXSEL_CAPTURE")||!strcmp(op,"SYSVOICE"))continue;
+   int action=!strcmp(op,"_SYS_SAVE_FORCE")?-1:!strcmp(op,"_SYS_LOAD_FORCE")?-2:!strcmp(op,"_SYS_SYSTEM_FORCE")?-3:0;
+   if(action){s->exitCode=action;s->exited=1;return 1;}
+  }
+  if(!strcmp(obj,"$g_SYSVOICE_TYPE")&&!strcmp(op,"="))continue;
   if(!strcmp(obj,"next")||!strcmp(obj,"call")){
    if(!fRun(s,op,depth+1))return 0;
    if(!strcmp(obj,"next"))return 1;
@@ -118,22 +167,25 @@ static int fRun(FState *s,const char *label,int depth){
    if(j!=at&&(at>=0||strncmp(o->name,obj,strlen(obj))||o->name[strlen(obj)]!='['))continue;
    hit=1;
    int val;if(!fInt(s,a,&val))return 0;
-   if(!strcmp(op,"enable"))o->enabled=val;
+   if(!strcmp(op,"settbl")&&(unsigned)val<2){
+    const char *q=b;int ok=1;
+    o->frame[val]=fCalc(s,&q,0,&ok);if(!ok||*q)return 0;
+   }else if(!strcmp(op,"enable"))o->enabled=val;
    else if(!strcmp(op,"disp"))o->visible=val;
    else if(!strcmp(op,"pri"))o->pri=val;
    else if(!strcmp(op,"setid")&&(unsigned)val<2)o->id=val;
    else if(!strcmp(op,"pos")&&fInt(s,b,&o->y))o->x=val;
    else return 0;
   }
-  if(!hit&&strcmp(op,"disp"))return 0;
+  if(!hit&&strcmp(op,"disp")&&!(fes.nested&&!strcmp(op,"enable")))return 0;
  }
  return !level||s->exited;
 }
 static void fReset(void){
  free(fes.text);memset(&fes,0,sizeof fes);
 }
-static int fLoad(const char *path){
- fReset();
+static int fRead(const char *path,int nested){
+ fReset();fes.nested=nested;
  U n=0;unsigned char *bytes=asset_bytes(path,&n);
  if(!bytes||!n||n>2097152){free(bytes);return 0;}
  char *raw=realloc(bytes,n+1);if(!raw){free(bytes);return 0;}
@@ -160,25 +212,45 @@ static int fLoad(const char *path){
   if(*l=='#'){
    mode=!strcmp(l,"#OBJECT FILE ID.0 DISP PRI PL")?1:
         !strcmp(l,"#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP")?2:
-        !strcmp(l,"#OBJECT FILE CHANNEL STYPE")?3:0;
+        !strcmp(l,"#OBJECT FILE CHANNEL STYPE")?3:
+        nested&&!strcmp(l,"#OBJECT FILE ID.0 PL PRI DISP")?4:
+        nested&&!strcmp(l,"#OBJECT FILE PL PRI DISP ENABLE ID.0")?5:0;
    continue;
   }
   if(!mode)continue;
   if(mode==3){sscanf(l,"%*s %47s",s->cue);continue;}
   if(s->n>=96)return 0;
   FObject *o=s->obj+s->n++;char id[48];
-  if(mode==1){
+  if(mode==4){
+   if(sscanf(l,"%47s %47s %d %*s %d %d",o->name,o->file,o->frame,&o->pri,&o->visible)!=5)return 0;
+  }else if(mode==5){
+   if(sscanf(l,"%47s %47s %*s %d %d %d %d",o->name,o->file,&o->pri,&o->visible,&o->enabled,o->frame)!=6)return 0;
+   char name[48];strcpy(name,o->name);o->button=1;
+   for(int j=0;j<fes.count;j++){
+    char decl[48];int total;
+    if(sscanf(fes.line[j],"BUTTON %47[^[][%d]",decl,&total)!=2||strcmp(name,decl))continue;
+    if(total<1||total>16||strlen(name)>40||s->n+total>96)return 0;
+    for(int k=0;k<total;k++){
+     FObject *part=k?s->obj+s->n++:o;
+     if(k)*part=*o;
+     snprintf(part->name,sizeof part->name,"%s[%d]",name,k);
+    }
+    break;
+   }
+  }else if(mode==1){
    if(sscanf(l,"%47s %47s %47s %d %d",o->name,o->file,id,&o->visible,&o->pri)!=5||!fInt(s,id,o->frame))return 0;
   }else{
    if(sscanf(l,"%47s %47s %d %d %*s %d %d %d",o->name,o->file,o->frame,o->frame+1,&o->pri,&o->enabled,&o->visible)!=7)return 0;
-   char event[64];snprintf(event,sizeof event,"%s.push_l",o->name);o->button=fLabel(event)>=0;
+   char event[72];o->button=fHandler(o->name,"push_l",event);
    if(!o->button){
     char match[80];snprintf(match,sizeof match,"(_CLICK_L_==%s)",o->name);
     for(int j=0;j<fes.count;j++)if(strstr(fes.line[j],match)){o->button=1;break;}
    }
   }
  }
- if(!s->n||!fRun(s,"start",0)||s->exited)return 0;
+ if(!fRun(s,"start",0))return 0;
+ if(nested&&fes.child[0])return 1;
+ if(!s->n||s->exited)return 0;
  for(int i=0;i<s->n;i++){
   FObject *o=s->obj+i;
   if(o->button&&o->enabled&&o->visible){
@@ -188,11 +260,11 @@ static int fLoad(const char *path){
  }
  fes.focus=-1;return fes.num>0;
 }
+static int fLoad(const char *path){return fRead(path,0);}
 static int fEvent(FState *s,int index,const char *action){
  if((unsigned)index>=(unsigned)fes.num)return 0;
  s->current=fes.index[index];char label[72];
- snprintf(label,sizeof label,"%s.%s",s->obj[s->current].name,action);
- return fLabel(label)<0||fRun(s,label,0);
+ return !fHandler(s->obj[s->current].name,action,label)||fRun(s,label,0);
 }
 static int fFocus(int index){
  if(index==fes.focus)return 1;
@@ -205,6 +277,7 @@ static int fClick(int index,int right,int *code){
  fes.steps=0;fes.trial=fes.live;fes.trial.right=right;
  if((unsigned)index>=(unsigned)fes.num)return 0;
  fes.trial.current=fes.index[index];
+ fes.child[0]=0;
  if(!right&&!fEvent(&fes.trial,index,"push_l"))return 0;
  if(!fes.trial.exited&&(!fRun(&fes.trial,"wait",0)||!fes.trial.exited))return 0;
  *code=fes.trial.exitCode;return 1;

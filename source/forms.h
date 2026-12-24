@@ -4,6 +4,32 @@ static U formLabels[16][80];
 #include "reveal.h"
 #include "panel_probe.h"
 #include "fes_vm.h"
+// Suspend the parent, including its script buffer, while resolving the chart.
+static int nativeChart(void){
+ if(!fes.active)return 0;
+ FVM *parent=malloc(sizeof *parent);if(!parent)return 0;
+ *parent=fes;memset(&fes,0,sizeof fes);
+ char path[180];int ok=pathFor(path,parent->child,"fes")&&fRead(path,1);
+ for(int depth=0;ok&&fes.child[0]&&depth<4;depth++){
+  if(!pathFor(path,fes.child,"fes")){ok=0;break;}
+  ok=fRead(path,1);
+ }
+ memset(&chart,0,sizeof chart);
+ if(ok&&!fes.child[0]&&fes.num){
+  for(int i=0;i<fes.num;i++){
+   FObject *o=fes.live.obj+fes.index[i];
+   if(!i)strcpy(chart.key,o->file);
+   if(strcmp(chart.key,o->file)){ok=0;break;}
+   chart.id[i]=o->frame[0];chart.delta[i]=o->frame[1]-o->frame[0];
+   for(int j=0;j<2;j++){
+    Sprite *v=sprite(o->file,o->frame[j]);if(!v||!v->t.data)ok=0;
+   }
+  }
+  chart.count=fes.num;
+  Sprite *bg=sprite(chart.key,0);ok=ok&&bg&&bg->t.data;
+ }else ok=0;
+ fReset();fes=*parent;free(parent);return ok;
+}
 static int nativeForm(void){
  char path[180];fReset();
  if(!genericUI||!pathFor(path,pendingForm,"fes")||!fLoad(path))return 0;

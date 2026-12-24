@@ -192,6 +192,7 @@ int main(void){
   title=0;started=1;state=advance(pages);stageTest=1;
  }
  if(stageFlag)fclose(stageFlag);
+ int panelTest=0;
  int checkStep=0,probeNum=0,resumeCapture=0;
  if(state>0&&loadState(ROOT "resume.probe",pages,&probeNum)){
   title=0;started=1;state=resumePage(pages,probeNum);
@@ -248,6 +249,16 @@ int main(void){
    if(cur+1>=rangeEnd){fprintf(timing,"done\n");fclose(timing);timing=NULL;break;}
   }
   if(testPress)k=HidNpadButton_A;
+  if(panelTest){
+   int action=(panelTest+1)/2;
+   if(panelTest&1){
+    int slot=formIndex(-action);if(slot<0||screen)break;
+    formPos=slot;layout.age=-1;drawForm();k=HidNpadButton_A;
+   }else{
+    if(!screen)break;
+    panelShot("system",action,screen);k=HidNpadButton_B;
+   }
+  }
   if(suspended)k&=HidNpadButton_A|HidNpadButton_B|HidNpadButton_Minus|HidNpadButton_X|HidNpadButton_Y;
   if(genericUI&&!title&&state!=2)k&=~(HidNpadButton_AnyUp|HidNpadButton_AnyDown|HidNpadButton_AnyLeft|HidNpadButton_AnyRight);
   int oldPage=cur,normalStep=0,fresh=0;
@@ -292,14 +303,20 @@ int main(void){
    k=0;
    if(accept){
     int code=formValues[formPos];uiSound(cancel?2:1);dirty=1;
+    if(fes.active&&(!fFocus(formPos)||!fClick(formPos,cancel,&code))){dirty=1;continue;}
     if(code<0){
-     if(code==-1)snapshot();
-     if(code==-4){if(readChart())screen=GRAPH;}
-     else screen=code==-1?SAVE:code==-2?LOAD:CONFIG;
+     if(code==-4){
+      if(readChart()||nativeChart())screen=GRAPH;else uiSound(2);
+     }else{
+      Sprite *base=sprite(code==-3?"sys_config":"sl_base",code==-2);
+      if(base&&base->t.data){
+       if(code==-1)snapshot();
+       screen=code==-1?SAVE:code==-2?LOAD:CONFIG;
+      }else uiSound(2);
+     }
      focus=notice=0;
     }else{
      if(fes.active){
-      if(!fFocus(formPos)||!fClick(formPos,cancel,&code)){dirty=1;continue;}
       memcpy(nums,fes.trial.global,sizeof nums);
       fReset();
      }
@@ -579,11 +596,18 @@ int main(void){
   if(dirty&&!title&&!screen)compositor.revision++;
   if(idle)compositor.allowDirect=1;
   int refreshed=0;
+  if(panelTest&&fes.active){
+   FILE *events=fopen(ROOT "systems.log","a");
+   if(events){fprintf(events,"step=%d screen=%d focus=%d pending=%d pc=%u\n",panelTest,screen,formPos,pendingVar,pc);fclose(events);}
+   if(++panelTest==9){panelTest=0;drawForm();panelShot("returned",formPos,0);}
+  }
   if(screen==GRAPH){if(dirty)drawChart(focus);}
   else if(state==2&&!screen){
    if(!reveal.enabled&&(dirty||layout.age>0))drawForm();
    if(resumeCapture){
     resumeCapture=0;
+    FILE *systems=fopen(ROOT "systems.probe","rb");
+    if(systems){fclose(systems);if(fes.active)panelTest=1;}
     panelShot("restored",0,0);
     if(fes.active){
      FILE *trace=fopen(ROOT "events.log","w");

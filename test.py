@@ -130,6 +130,27 @@ with tempfile.TemporaryDirectory() as tmp:
     (root/"ui.int").write_bytes(struct.pack("<4sI64sII",b"KIF",1,b"sample.fes",80,len(data))+data)
     (root/"mounts.txt").write_text("ui.int\n")
     (root/"cycle.fes").write_text(sample.replace("call CHECK","call START"))
+    (root/"group.fes").write_text("""#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+"""+"".join(f"item[{i}] a 0 1 p 1 1 1\n" for i in range(4))+"""#START
+next WAIT
+#WAIT
+#item.FOCUS
+@ setid 1
+#item.UNFOCUS
+@ setid 0
+#item.PUSH_L
+"""+ "".join(f"if (@=={i})\n{action}\nendif\n" for i,action in enumerate(
+        ["call _SYS_SAVE_FORCE","call _SYS_LOAD_FORCE","call _SYS_SYSTEM_FORCE","execfes graph"])))
+    (root/"chart.fes").write_text("""#DEFINE
+BUTTON marks[2]
+#OBJECT FILE PL PRI DISP ENABLE ID.0
+marks face plane 1 1 1 0
+#START
+marks[0] settbl 0 100+(3*$44)
+marks[1] settbl 1 200+20+$44
+next WAIT
+#WAIT
+""")
     exe=root/"fes.exe"
     subprocess.run(["gcc","-O2","fes_test.c","source/assets.c","-lz","-o",exe],check=True)
     subprocess.run([exe],cwd=root,check=True)

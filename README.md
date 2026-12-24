@@ -1,8 +1,8 @@
-# CS2 NX · v0.3.0 Preview
+# CS2 NX · v0.3.1 Preview
 
 Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释器、明文 KIF 资源读取、HG-3 解码、图层合成、OGG 播放和按游戏隔离的存档。项目与原厂无关联。
 
-**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.3.0)** · 选择 CS2-NX-v0.3.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
+**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.3.1)** · 选择 CS2-NX-v0.3.1.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
 
 ## 先运行自制示例
 
@@ -36,9 +36,9 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 - `fex sel` 可使用游戏目录下的 CP932 choices.txt，每行写表单名、整数返回值、显示文本，用空格分隔。缺少匹配表单会停止推进。请勿随意填写分支返回值。
 - 兼容旧目录时移走 active.txt，程序回退到 sdmc:/cs2-v4/。专用 UI 所需的布局、角色索引与原始素材不随本项目分发。
 
-## v0.3.0 使用说明
+## v0.3.1 使用说明
 
-0.3.0 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
+0.3.1 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
 
 运行时执行 START、CALL、NEXT、IF/ELSE/ENDIF、EXIT、数值宏、局部和全局变量、间接坐标、优先级、按钮状态、FOCUS、UNFOCUS、PUSH_L 和部分 WAIT 点击分支。限制 8192 行、16 层调用、每个事件 4096 步。点击先在临时状态执行，成功返回后提交。未支持的控制流可在 fes.log 查看回退指令序号。
 
@@ -46,9 +46,11 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 
 ### FES 选择窗
 
+新增数组事件、@ 下标判断和系统服务调用。原生表单可打开存档、读档和设置面板。需要相应的 sl_base、sl_panel、sys_saveload_no、sys_config 等 HG-3 文件。子表单支持部分 execfes、settbl、加法、乘法与括号，适用于图表类布局。最多跟随四层子表单。缺少必要的底图时保留当前选择窗。子表单语音事件和任意嵌套界面尚未实现。
+
 将解出的 .fes 放在 --source 指定的目录顶层。导入器将静态表单和部分索引式地图编译为 choices.txt 和 forms.txt，运行时由 fex sel 调用。支持 CP932 文本或 16 字节头后接 zlib 的 FES、单底图、普通和焦点帧、按钮位置、左键分支、PUSH_L、右键取消、常量变量写入和整数退出码。方向键移动，A 确认，B 取消。通用模式另有实验性触摸命中。HG-3 图像须另行提供。
 
-只支持声明式子集。脚本等待和装饰性动画不按原时间线执行。遇到动态表达式、任意子程序或复杂流程会提示 Skipped。实测一组 31 份前端脚本可自动编译 1 份确认窗和 1 份地图。地图支持宏、嵌套数值条件、间接坐标、重叠偏移、前景优先级、可选按钮、焦点动作与音效。系统按钮数组、首次解锁动画、标题和设置仍需专用配置。手工编写布局前请先备份。
+只支持声明式子集。脚本等待和装饰性动画不按原时间线执行。遇到动态表达式、任意子程序或复杂流程会提示 Skipped。实测一组 31 份前端脚本可自动编译 1 份确认窗和 1 份地图。地图支持宏、嵌套数值条件、间接坐标、重叠偏移、前景优先级、可选按钮、焦点动作与音效。静态表不含系统按钮数组。首次解锁动画、标题和设置仍需专用配置。手工编写布局前请先备份。
 
 ### OP 和 ED
 

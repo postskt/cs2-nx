@@ -11,6 +11,14 @@ int main(int argc,char **argv){
   assert(fes.trial.global[44]==42&&nums[44]==7);
   assert(fClick(0,1,&result)&&result==0&&nums[44]==7);
   assert(!fLoad("./cycle.fes"));
+  assert(fLoad("./group.fes")&&fes.num==4);
+  for(int i=0;i<4;i++){
+   assert(fFocus(i)&&fes.live.obj[fes.index[i]].id==1);
+   assert(fClick(i,0,&result)&&result==-(i+1));
+   assert(!fes.live.exited);
+  }
+  assert(fRead("./chart.fes",1)&&fes.num==2);
+  assert(fes.live.obj[0].frame[0]==121&&fes.live.obj[1].frame[1]==227);
   puts("FES VM / mounted archive / branches / event isolation / cycle OK");
  }
  for(int j=1;j<argc;j++){
