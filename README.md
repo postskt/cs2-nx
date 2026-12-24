@@ -1,8 +1,8 @@
-# CS2 NX · v0.8.0 Preview
+# CS2 NX · v0.9.0 Preview
 
 Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释器、明文 KIF 资源读取、HG-3 解码、图层合成、OGG 播放和按游戏隔离的存档。项目与原厂无关联。
 
-**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.8.0)** · 选择 CS2-NX-v0.8.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
+**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.9.0)** · 选择 CS2-NX-v0.9.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
 
 ## 先运行自制示例
 
@@ -36,9 +36,9 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 - `fex sel` 可使用游戏目录下的 CP932 choices.txt，每行写表单名、整数返回值、显示文本，用空格分隔。缺少匹配表单会停止推进。请勿随意填写分支返回值。
 - 兼容旧目录时移走 active.txt，程序回退到 sdmc:/cs2-v4/。专用 UI 所需的布局、角色索引与原始素材不随本项目分发。
 
-## v0.8.0 使用说明
+## v0.9.0 使用说明
 
-0.8.0 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
+0.9.0 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
 
 运行时执行 START、CALL、NEXT、IF/ELSEIF/ELSE/ENDIF、EXIT、数值宏、局部和全局变量、间接坐标、优先级、按钮状态、FOCUS、UNFOCUS、PUSH_L/R、RELEASE_L/R 和部分 WAIT 点击分支。限制 8192 行、16 层调用、每个事件 4096 步。点击先在临时状态执行，成功返回后提交。未支持的控制流可在 fes.log 查看回退指令序号。
 
@@ -48,7 +48,13 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 
 通用模式可选读取 saveload.fes。按对象名合并分散的 FILE、ID.0 至 ID.15 和 POS2 声明。背景、页码、系统按钮、槽位和选择夹使用兼容的对象名。九个 data[i] 坐标来自 POS2 引用的 HG-3 帧，缺失时回退到内置网格。支持 data ptype NUM_O2 的 DATE_Y/M/D/H/N/S 数字定位，缺少数字素材时回退到文字。脚本和素材均由用户提供。
 
-保留 3×3、10 页以及原有存档格式。首次打开时根据 slotNN.bin.ui 中的时间查找最近的普通存档，之后在内存中更新。自动定位需要兼容的脚本和背景。未实现任意网格、删除、移动、复制以及完整的 FES 存档命令。测试存档与截图不随包分发。
+保留 3×3、10 页以及原有存档格式。首次打开时根据 slotNN.bin.ui 中的时间查找最近的普通存档，之后在内存中更新。自动定位需要兼容的脚本和背景。未实现任意网格与完整的 FES 存档命令。测试存档与截图不随包分发。
+
+### 普通存档管理
+
+在存档或读档页选中源槽位。X 复制，Y 移动，ZR 删除。复制或移动时可用 L/R 翻页，方向键选择目标，A 打开确认框。默认选择否，方向键切换，A 确认，B 取消。目标已占用时移动会交换两个槽位，复制会替换目标。覆盖普通存档也需要确认。支持可选的 conf.hg3 图层，缺图时显示文字确认框。按钮事件由引擎处理。
+
+管理操作同时处理 .bin、.bin.ui 和 .bin.bak。删除包括该槽位的备份。复制会先写入临时文件，重命名失败时尝试逆序回滚。断电、介质故障或回滚本身失败时不保证恢复。若出现 .pending 或 .retired 文件，先备份整个游戏目录并核对内容，避免覆盖残留文件。
 
 ### 设置页对象表
 
@@ -56,7 +62,7 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 
 ### FES 标题菜单
 
-0.8.0 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
+0.9.0 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
 
 当前仅支持五项主菜单与六项 Extra 的兼容布局，链接按钮不会打开外部网站。首次入场尝试解析 APPEND_NOTIC_NEXT 到 IN2 之间的分层动画。三张遮罩或必要图层缺失时使用 IN2。纯白遮罩按均匀淡入处理。尚未覆盖启动公告、菜单待机雪花旋转、补丁菜单和退出确认。底图按 1024×768 到 960×720 进行双线性采样，结果缓存供后续帧复用。
 

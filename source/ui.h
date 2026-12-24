@@ -108,7 +108,7 @@ static void titleScreen(void){
  if(genericUI){
   for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff28190f+(y/45)*0x010101;
   text32(U"CS2 NX",144,164,56,0xfafafa);
-  text32(U"CAT SYSTEM 2    /    PREVIEW  0.8",148,208,18,0xbce6a2);
+  text32(U"CAT SYSTEM 2    /    PREVIEW  0.9",148,208,18,0xbce6a2);
   const char32_t *items[]={U"Start / Continue",quickExists?U"Quick load":U"Quick load  (empty)",large?U"Text size   Large":U"Text size   Normal",U"Exit"};
   for(int i=0;i<4;i++){
    int y=306+i*65;
@@ -131,6 +131,7 @@ static void titleScreen(void){
  memcpy(titleBase,pixels,sizeof pixels);flakes(0);
 }
 static void slotPath(char *path,int i){snprintf(path,128,ROOT "slot%02d.bin",i+1);}
+#include "slot_ops.h"
 static int newestSlot=-2;
 static void slotStart(void){
  if(!genericUI||!slotRow("bg",screen==LOAD))return;
@@ -168,6 +169,36 @@ static void galleryBrowse(int direction){
   if(catalog[i].kind=='C'&&catalog[i].slot==group&&seenEntry(i)&&texture(&galleryView,catalog[i].key))return;
  }
 }
+static struct {int op,src,ask,yes,occupied;} manage;
+static void slotReset(void){memset(&manage,0,sizeof manage);}
+static void slotOverlay(void){
+ if(!manage.ask&&!manage.op)return;
+ char msg[96];int dst=slotPage*9+focus;
+ const char *verb=manage.op==SLOT_DELETE?"DELETE":manage.op==SLOT_MOVE?(manage.occupied?"SWAP":"MOVE"):"COPY";
+ if(!manage.ask){
+  snprintf(msg,sizeof msg,"%s  %02d  >  %02d    A: SELECT    B: CANCEL",verb,manage.src+1,dst+1);
+  label(msg,427,631);return;
+ }
+ int type=manage.op==SLOT_DELETE?3:manage.op==SLOT_MOVE?2:6;
+ Sprite *sp=sprite("conf",0);
+ int art=sp&&sp->t.data&&(manage.op!=SLOT_COPY||manage.occupied);
+ if(art){
+  int ids[]={100+type,50,51,60,61};
+  for(int i=0;i<5;i++){sp=sprite("conf",ids[i]);if(!sp||!sp->t.data)art=0;}
+ }
+ if(art){
+  layer("conf",0,0,0);layer("conf",100+type,0,0);
+  layer("conf",manage.yes?60:50,0,0);layer("conf",manage.yes?51:61,0,0);
+ }
+ if(!manage.op)snprintf(msg,sizeof msg,"OVERWRITE  %02d",dst+1);
+ else if(manage.op==SLOT_DELETE)snprintf(msg,sizeof msg,"DELETE  %02d",manage.src+1);
+ else snprintf(msg,sizeof msg,"%s  %02d  >  %02d%s",verb,manage.src+1,dst+1,manage.op==SLOT_COPY&&manage.occupied?"  OVERWRITE":"");
+ if(!art){
+  for(int y=282;y<408;y++)for(int x=386;x<894;x++)blend(x,y,0x71421c,234);
+  label(msg,444,332);
+  label(manage.yes?"< YES >          NO":"   YES         < NO >",515,380);
+ }else label(msg,465,631);
+}
 static void panel(Page *pages,int cur){
  for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff000000;
  if(screen==CG&&galleryView.data){canvas(&galleryView);return;}
@@ -203,7 +234,8 @@ static void panel(Page *pages,int cur){
   }
   for(int i=0;i<5;i++)if(i!=3){
    char key[24];snprintf(key,sizeof key,"sysbtn[%d]",i);
-   slotPart(key,10*load,150+100*load+i);
+   int state=manage.op&&i<3?(manage.op==i+1?3:1):0;
+   slotPart(key,10*load+state,150+100*load+i);
   }
   for(int i=0;i<9;i++){
    int x=slotAnchors==9?slotX[i]:38+i%3*317;
@@ -211,7 +243,7 @@ static void panel(Page *pages,int cur){
    char path[128];slotPath(path,index);FILE *f=fopen(path,"rb");U num=0;
    if(f){fseek(f,72,SEEK_SET);fread(&num,4,1,f);fclose(f);}
    slotImage("data","sl_panel",base+!!num,x,y);
-   if(hot&&focus==i)slotImage("data","sl_panel",base+2,x,y);
+   if((hot||manage.op)&&focus==i)slotImage("data","sl_panel",base+2,x,y);
    slotImage("data","sl_panel",base+3,x,y);
    int number=index+1;
    if(number>=10)slotImage("font_panelno","sys_saveload_no",100*load+number/10,x+210,y+26);
@@ -224,7 +256,9 @@ static void panel(Page *pages,int cur){
     FSkinRow *r=slotRow(key,load);if(r)layer(r->file,r->id[load],0,0);
    }
   }
-  if(notice)label(notice==1?"SAVED":notice==2?"A: OVERWRITE  B: CANCEL":"UNAVAILABLE",530,650);
+  if(manage.op||manage.ask)slotOverlay();
+  else if(notice)label(notice==1?"SAVED":notice==4?"DONE":"UNAVAILABLE",530,631);
+  else label("X: COPY    Y: MOVE    ZR: DELETE",442,631);
  }else if(screen==LOG){
   layer("sys_log",0,0,0);layer("sys_log",20,0,0);
   for(int i=0;i<4;i++){

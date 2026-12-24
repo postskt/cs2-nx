@@ -245,3 +245,8 @@ int main(void){
         payload=struct.pack("<6I",0,1,len(a),size,len(b),len(ctrl))+a+b
         assert subprocess.run([exe],input=payload).returncode==(size==512)
     print("HG-3 compact / padded / invalid strip OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    exe=Path(tmp)/"slot.exe"
+    subprocess.run(["gcc","slot_test.c","-o",exe],check=True)
+    subprocess.run([exe],cwd=tmp,check=True)

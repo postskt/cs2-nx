@@ -288,7 +288,12 @@ int main(void){
     formPos=slot;layout.age=-1;drawForm();k=HidNpadButton_A;
    }else{
     if(!screen)break;
-    panelShot("system",action,screen);k=HidNpadButton_B;
+    panelShot("system",action,screen);
+    if(screen==LOAD){
+     manage.op=SLOT_DELETE;manage.src=slotPage*9+focus;manage.ask=1;
+     panel(pages,cur);panelShot("confirm",action,screen);slotReset();
+    }
+    k=HidNpadButton_B;
    }
   }
   if(suspended)k&=HidNpadButton_A|HidNpadButton_B|HidNpadButton_Minus|HidNpadButton_X|HidNpadButton_Y;
@@ -394,6 +399,38 @@ int main(void){
    int count=screen==CONFIG?4:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==LOG?(cur-(high>63?high-63:0)+1):screen==SAVE||screen==LOAD?9:3;
    int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:screen==LOG?dy+4*dx:dy;
    int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
+   int slots=screen==SAVE||screen==LOAD,overwrite=0;
+   if(slots&&manage.ask){
+    if(cancel||(accept&&!manage.yes)){slotReset();notice=0;}
+    else if(accept){
+     if(!manage.op)overwrite=1;
+     else{
+      int dst=slotPage*9+focus;
+      int ok=slotApply(manage.op,manage.src,dst,manage.occupied);
+      if(ok){
+       if(manage.op==SLOT_DELETE&&newestSlot==manage.src)newestSlot=-2;
+       else if(manage.op==SLOT_MOVE){
+        if(newestSlot==manage.src)newestSlot=dst;
+        else if(newestSlot==dst)newestSlot=manage.src;
+       }else if(manage.op==SLOT_COPY&&newestSlot==dst)newestSlot=-2;
+       if(newestSlot==-2){int page=slotPage;slotStart();slotPage=page;}
+      }
+      notice=ok?4:3;
+     }
+     slotReset();
+    }else if(dx||dy)manage.yes=!manage.yes;
+    pg=delta=cancel=0;accept=overwrite;
+   }else if(slots&&manage.op&&cancel){
+    slotReset();notice=0;accept=cancel=delta=pg=0;
+   }else if(slots&&!manage.op&&(k&(HidNpadButton_ZR|HidNpadButton_X|HidNpadButton_Y))){
+    int src=slotPage*9+focus;char path[128];slotPath(path,src);
+    if(slotExists(path)==1){
+     manage.src=src;notice=0;
+     manage.op=k&HidNpadButton_ZR?SLOT_DELETE:k&HidNpadButton_Y?SLOT_MOVE:SLOT_COPY;
+     manage.ask=manage.op==SLOT_DELETE;
+    }else notice=3;
+    accept=cancel=delta=pg=0;
+   }
    if(pg&&(screen==SAVE||screen==LOAD)){slotPage=(slotPage+pg+10)%10;notice=0;}
    if(screen==CG&&galleryView.data){
     if(cancel){free(galleryView.data);memset(&galleryView,0,sizeof galleryView);}
@@ -417,14 +454,19 @@ int main(void){
     }
    }
    if(delta){focus=(focus+delta+count*5)%count;notice=0;}
+   if(slots&&manage.op&&accept){
+    int dst=slotPage*9+focus;char path[128];slotPath(path,dst);
+    if(dst!=manage.src){manage.occupied=slotExists(path)==1;manage.ask=1;manage.yes=0;}
+    else uiSound(2);
+    accept=0;
+   }
    if(screen==CONFIG&&!focus&&(k&(HidNpadButton_X|HidNpadButton_Y))){
     if(k&HidNpadButton_X)eyesOn=!eyesOn;
     if(k&HidNpadButton_Y)lipsOn=!lipsOn;
     uiSound(1);
    }else if(cancel){
     if(screen==CONFIG)options(1);
-    if(notice==2)notice=0;
-    else if(screen>=MUSIC){screen=EXTRA;focus=sub;audioPlayBgm("bgm01");}
+    if(screen>=MUSIC){screen=EXTRA;focus=sub;audioPlayBgm("bgm01");}
     else{screen=0;focus=notice=0;}
    }else if(screen==CONFIG&&(dx||accept)){
     if(!focus)large=!large;
@@ -460,9 +502,9 @@ int main(void){
     }else if(screen==SAVE||screen==LOAD){
      char path[128];slotPath(path,slotPage*9+focus);
      if(screen==SAVE){
-      FILE *f=fopen(path,"rb");int exists=f!=NULL;if(f)fclose(f);
-      if(cur!=high)notice=3;
-      else if(exists&&notice!=2)notice=2;
+      int exists=slotExists(path);
+      if(cur!=high||exists<0)notice=3;
+      else if(exists&&!overwrite){manage.ask=1;manage.yes=0;notice=0;}
       else if(saveState(path,pages+cur%64,state==2?-(cur+1):cur+1)){savePreview(path);newestSlot=slotPage*9+focus;notice=1;}else notice=3;
      }else{
       Page loaded={0};int num;
@@ -571,7 +613,7 @@ int main(void){
    screen=suspended->menu;focus=suspended->who;gallerySlot=suspended->entry;
    endCollectionScene(pages);title=dirty=1;k=0;audioStopVoice();audioPlayBgm("bgm01");
   }
-  if(oldScreen!=screen&&(screen==SAVE||screen==LOAD))slotStart();
+  if(oldScreen!=screen&&(screen==SAVE||screen==LOAD)){slotReset();slotStart();}
   if(state==2&&pendingVar>=0&&!screen&&!oldTitle&&(!choosing||accept)&&oldScreen==0){
    dirty=1;state=openForm();
   }
