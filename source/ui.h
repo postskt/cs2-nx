@@ -46,16 +46,40 @@ enum {PLAY,CONFIG,SAVE,LOAD,LOG,EXTRA,MUSIC,CG,REPLAY,AFTER,GRAPH};
 static int hidden;
 static int screen,focus,sub,quick=-1,vol[3]={8,8,8},notice;
 static int eyesOn=1,lipsOn=1;
-#include "effects.h"
 #include "fes_vm.h"
 #include "fes_draw.h"
+#include "fes_skin.h"
+static FSkin configSkin,basicSkin;
+static int configLoaded,basicLoaded;
+static FSkinRow *skinSprite(FSkin *skin,int *loaded,const char *path,const char *name,int id){
+ if(!genericUI)return NULL;
+ if(!*loaded)*loaded=skinLoad(skin,path)?1:-1;
+ FSkinRow *r=*loaded>0?skinFind(skin,name):NULL;
+ if(!r||!*r->file||(unsigned)id>=4||!(r->mask&(1u<<id)))return NULL;
+ Sprite *sp=sprite(r->file,r->id[id]);
+ return sp&&sp->t.data?r:NULL;
+}
+static FSkinRow *configRow(const char *name,int id){
+ return skinSprite(&configSkin,&configLoaded,ROOT "config.fes",name,id);
+}
+static void basicPart(const char *name,int state,int id){
+ FSkinRow *r=skinSprite(&basicSkin,&basicLoaded,ROOT "config_basic.fes",name,state);
+ if(r)layer(r->file,r->id[state],0,0);
+ else layer("sys_config_basic",id,0,0);
+}
+static void configPart(const char *name,int state,const char *fallback,int id){
+ FSkinRow *r=configRow(name,state);
+ if(r)layer(r->file,r->id[state],0,0);
+ else layer(fallback,id,0,0);
+}
+#include "effects.h"
 #include "title_vm.h"
 static void titleScreen(void){
  if(menuVM.ready){drawScriptMenu(screen==EXTRA,screen==EXTRA?focus:choice,hot);return;}
  if(genericUI){
   for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff28190f+(y/45)*0x010101;
   text32(U"CS2 NX",144,164,56,0xfafafa);
-  text32(U"CAT SYSTEM 2    /    PREVIEW  0.6",148,208,18,0xbce6a2);
+  text32(U"CAT SYSTEM 2    /    PREVIEW  0.7",148,208,18,0xbce6a2);
   const char32_t *items[]={U"Start / Continue",quickExists?U"Quick load":U"Quick load  (empty)",large?U"Text size   Large":U"Text size   Normal",U"Exit"};
   for(int i=0;i<4;i++){
    int y=306+i*65;
@@ -102,10 +126,14 @@ static void panel(Page *pages,int cur){
  if(screen==EXTRA){titleScreen();return;}
  if(screen==CONFIG){
   int tab=focus==0?0:1;
-  layer("sys_config",tab,0,0);
-  if(!tab)layer("sys_config_add",0,0,0);
-  for(int i=0;i<3;i++)layer("sys_config",100+i+(i==tab?100:0),0,0);
-  for(int i=6;i<=8;i++)layer("sys_config",100+i,0,0);
+  configPart("bg",tab,"sys_config",tab);
+  if(!tab)configPart("bgAdd",0,"sys_config_add",0);
+  for(int i=0;i<3;i++){
+   char key[24];snprintf(key,sizeof key,"tab[%d]",i);
+   configPart(key,i==tab,"sys_config",100+i+(i==tab?100:0));
+   snprintf(key,sizeof key,"sys[%d]",i);
+   configPart(key,0,"sys_config",106+i);
+  }
   if(tab){
    const int ypos[]={330,513,422};
    for(int i=0;i<3;i++){

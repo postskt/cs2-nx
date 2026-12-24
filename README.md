@@ -1,8 +1,8 @@
-# CS2 NX · v0.6.1 Preview
+# CS2 NX · v0.7.0 Preview
 
 Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释器、明文 KIF 资源读取、HG-3 解码、图层合成、OGG 播放和按游戏隔离的存档。项目与原厂无关联。
 
-**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.6.1)** · 选择 CS2-NX-v0.6.1.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
+**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.7.0)** · 选择 CS2-NX-v0.7.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
 
 ## 先运行自制示例
 
@@ -36,17 +36,21 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 - `fex sel` 可使用游戏目录下的 CP932 choices.txt，每行写表单名、整数返回值、显示文本，用空格分隔。缺少匹配表单会停止推进。请勿随意填写分支返回值。
 - 兼容旧目录时移走 active.txt，程序回退到 sdmc:/cs2-v4/。专用 UI 所需的布局、角色索引与原始素材不随本项目分发。
 
-## v0.6.1 使用说明
+## v0.7.0 使用说明
 
-0.6.1 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
+0.7.0 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
 
 运行时执行 START、CALL、NEXT、IF/ELSEIF/ELSE/ENDIF、EXIT、数值宏、局部和全局变量、间接坐标、优先级、按钮状态、FOCUS、UNFOCUS、PUSH_L/R、RELEASE_L/R 和部分 WAIT 点击分支。限制 8192 行、16 层调用、每个事件 4096 步。点击先在临时状态执行，成功返回后提交。未支持的控制流可在 fes.log 查看回退指令序号。
 
-仅覆盖特定声明格式的选择窗。支持将 @、局部变量和 _CLICK_L_、_CLICK_R_ 合并判断。手柄 A/B 在有对应 RELEASE 回调且 PUSH 尚未退出时锁定按下对象，实际松开后执行 RELEASE 和 WAIT。触屏轻触仍按一次确认处理。平面切换和显示开关仍按终态处理。设置等复杂界面尚未接管。导入工具输出 Skipped 仅表示未生成静态回退表，运行时仍会尝试读取已复制的 FES。
+仅覆盖特定声明格式的选择窗。支持将 @、局部变量和 _CLICK_L_、_CLICK_R_ 合并判断。手柄 A/B 在有对应 RELEASE 回调且 PUSH 尚未退出时锁定按下对象，实际松开后执行 RELEASE 和 WAIT。触屏轻触仍按一次确认处理。平面切换和显示开关仍按终态处理。设置页仅接入部分对象表。导入工具输出 Skipped 仅表示未生成静态回退表，运行时仍会尝试读取已复制的 FES。
+
+### 设置页对象表
+
+通用模式可从游戏目录或已挂载的明文 KIF 读取 config.fes 与 config_basic.fes。按 #OBJECT 列名解析 FILE 和 ID.0 至 ID.3，数组子项可继承父项的图集。支持每个脚本最多 128 行对象、每行 24 列。背景、标签、系统按钮、基础设置开关和眨眼口型按钮沿用兼容对象名，缺图时逐项回退。需保留配套 HG-3 素材。脚本不会改变现有控制器映射，设置逻辑、布局和预览文字仍由引擎提供，未实现任意配置脚本执行。
 
 ### FES 标题菜单
 
-0.6.1 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
+0.7.0 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
 
 当前仅支持五项主菜单与六项 Extra 的兼容布局，链接按钮不会打开外部网站。首次入场尝试解析 APPEND_NOTIC_NEXT 到 IN2 之间的分层动画。三张遮罩或必要图层缺失时使用 IN2。纯白遮罩按均匀淡入处理。尚未覆盖启动公告、菜单待机雪花旋转、补丁菜单和退出确认。底图按 1024×768 到 960×720 进行双线性采样，结果缓存供后续帧复用。
 

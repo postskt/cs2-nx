@@ -104,19 +104,39 @@ static void systemVoice(int type){
  clip=decodeSound(key);
  if(clip){Mix_Volume(2,vol[1]*128/10);if(Mix_PlayChannel(2,clip,0)==2)voicePlayed=type;}
 }
+static void sampleText(const char32_t *str,int x,int y,int pt){
+ U line[64]={0};
+ for(int i=0;i<63&&str[i];i++)line[i]=str[i];
+ if(pt==16){drawOutlined(line,x,y,pt,0xffffff,0);return;}
+ FT_Set_Pixel_Sizes(face,0,pt);
+ for(int i=0;line[i];i++){
+  U ch[]={line[i],0};
+  CachedGlyph *g=lookupGlyph(ch[0],pt);if(!g)continue;
+  int advance=g->advance;
+  for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++)draw(ch,x+dx,y+dy,pt,0);
+  draw(ch,x,y,pt,0xffffff);
+  x+=advance+2;
+ }
+}
 static void basicSettings(void){
- const char *k="sys_config_basic";
+
  static const int left[]={0,1,0,0,0,1,0,0,1,1,0,0,0,1,1};
  for(int i=0;i<15;i++){
   int id=100+200*(i/6)+2*(i%6);
-  for(int j=0;j<2;j++)layer(k,id+j+(j!=left[i]?100:0),0,0);
+  for(int j=0;j<2;j++){
+   char key[24];snprintf(key,sizeof key,"btn_%s[%d]",j?"off":"on",i);
+   basicPart(key,j!=left[i],id+j+(j!=left[i]?100:0));
+  }
  }
- layer(k,900,0,0);layer(k,810,0,0);
- layer(k,lipsOn?1110:1100,0,0);layer(k,lipsOn?1200:1210,0,0);
- layer(k,eyesOn?1130:1120,0,0);layer(k,eyesOn?1220:1230,0,0);
+ basicPart("def",0,900);basicPart("font_p",0,810);
+ basicPart("emoteBtnLIP[0]",lipsOn,1100+10*lipsOn);
+ basicPart("emoteBtnLIP[1]",!lipsOn,1200+10*!lipsOn);
+ basicPart("emoteBtnEYE[0]",eyesOn,1120+10*eyesOn);
+ basicPart("emoteBtnEYE[1]",!eyesOn,1220+10*!eyesOn);
  text32(U"X",920,548,16,0x227d17);text32(U"Y",920,602,16,0x227d17);
  layer("sys_config_gage",0,216,227);layer("sys_config_gage",0,216,324);
  layer("sys_config_gage",0,389,566);layer("sys_config_num01",0,662,566);
- text32(U"Microsoft YaHei",855,244,19,0x292521);
- for(int i=0;i<2;i++)text32(U"メッセージ速度のサンプル",216,263+i*91,16,0x292521);
+ sampleText(U"Microsoft YaHei",856,244,20);
+ sampleText(U"メッセージ速度のサンプル",216,263,16);
+ sampleText(U"オートモード速度のサンプル",216,354,16);
 }

@@ -365,7 +365,7 @@ int main(void){
       if(readChart()||nativeChart())screen=GRAPH;else uiSound(2);
      }else{
       Sprite *base=sprite(code==-3?"sys_config":"sl_base",code==-2);
-      if(base&&base->t.data){
+      if((base&&base->t.data)||(code==-3&&configRow("bg",0))){
        if(code==-1)snapshot();
        screen=code==-1?SAVE:code==-2?LOAD:CONFIG;
       }else uiSound(2);
@@ -668,6 +668,11 @@ int main(void){
   int refreshed=0;
   if(panelTest&&fes.active){
    FILE *events=fopen(ROOT "systems.log","a");
+   if(events&&screen==CONFIG){
+    FSkinRow *r=configRow("tab[0]",1);
+    fprintf(events,"config rows=%d tab0=%s:%d parent=%d\n",configSkin.count,r?r->file:"fallback",r?r->id[1]:-1,fes.num);
+   }
+   if(events&&basicLoaded)fprintf(events,"basic rows=%d\n",basicSkin.count);
    if(events){fprintf(events,"step=%d screen=%d focus=%d pending=%d pc=%u\n",panelTest,screen,formPos,pendingVar,pc);fclose(events);}
    if(++panelTest==9){panelTest=0;drawForm();panelShot("returned",formPos,0);}
   }

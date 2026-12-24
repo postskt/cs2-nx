@@ -2,6 +2,7 @@
 extern unsigned char *asset_bytes(const char *,U *);
 #include "source/fes_vm.h"
 #include <assert.h>
+#include "source/fes_skin.h"
 int main(int argc,char **argv){
  if(argc==1){
   FAnim t={0};int end=0;
@@ -22,6 +23,14 @@ int main(int argc,char **argv){
   puts("FES animation tracks OK");
   nums[44]=7;
   assert(fLoad("./sample.fes")&&fes.num==1);
+  static FSkin skin;
+  char *parent=fes.text;
+  assert(skinLoad(&skin,"./skin.fes")&&fes.text==parent&&fes.num==1);
+  FSkinRow *r=skinFind(&skin,"tabs[1]");
+  assert(r&&!strcmp(r->file,"atlas")&&r->id[0]==31&&r->id[1]==72);
+  assert(skinFind(&skin,"bg")->id[3]==48);
+  assert(!skinLoad(&skin,"./absent.fes")&&fes.text==parent);
+  puts("FES column order / inherited atlas / suspended parent OK");
   int result=-1;
   assert(fFocus(0)&&fClick(0,0,&result)&&result==42);
   assert(fes.trial.global[44]==42&&nums[44]==7);

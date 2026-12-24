@@ -141,6 +141,13 @@ next WAIT
 #item.PUSH_L
 """+ "".join(f"if (@=={i})\n{action}\nendif\n" for i,action in enumerate(
         ["call _SYS_SAVE_FORCE","call _SYS_LOAD_FORCE","call _SYS_SYSTEM_FORCE","execfes graph"])))
+    (root/"skin.fes").write_text("""#OBJECT ID.1 ID.0
+tabs[1] 72 31
+#OBJECT PRI FILE PL
+tabs 100 atlas plane
+#OBJECT FILE ID.3 ID.0
+bg another 48 11
+""")
     (root/"events.fes").write_text(r"""#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
 part[0] a 0 1 pl 1 1 1
 part[1] a 0 1 pl 1 1 1
