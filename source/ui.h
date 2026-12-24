@@ -55,7 +55,7 @@ static FSkinRow *skinSprite(FSkin *skin,int *loaded,const char *path,const char 
  if(!genericUI)return NULL;
  if(!*loaded)*loaded=skinLoad(skin,path)?1:-1;
  FSkinRow *r=*loaded>0?skinFind(skin,name):NULL;
- if(!r||!*r->file||(unsigned)id>=4||!(r->mask&(1u<<id)))return NULL;
+ if(!r||!*r->file||(unsigned)id>=16||!(r->mask&(1u<<id)))return NULL;
  Sprite *sp=sprite(r->file,r->id[id]);
  return sp&&sp->t.data?r:NULL;
 }
@@ -72,6 +72,35 @@ static void configPart(const char *name,int state,const char *fallback,int id){
  if(r)layer(r->file,r->id[state],0,0);
  else layer(fallback,id,0,0);
 }
+static FSkin slotSkin;
+static int slotLoaded,slotAnchors,slotX[9],slotY[9];
+static FSkinRow *slotRow(const char *name,int state){
+ return skinSprite(&slotSkin,&slotLoaded,ROOT "saveload.fes",name,state);
+}
+static void slotPart(const char *key,int state,int fallback){
+ FSkinRow *r=slotRow(key,state);
+ if(r)layer(r->file,r->id[state],0,0);
+ else layer("sl_base",fallback,0,0);
+}
+static void slotImage(const char *key,const char *fallback,int id,int x,int y){
+ FSkinRow *r=genericUI&&slotLoaded>0?skinFind(&slotSkin,key):NULL;
+ Sprite *sp=r&&*r->file?sprite(r->file,id):NULL;
+ layer(sp&&sp->t.data?r->file:fallback,id,x,y);
+}
+static void slotLayout(void){
+ if(slotAnchors||!genericUI||slotLoaded<=0)return;
+ slotAnchors=-1;
+ for(int i=0;i<9;i++){
+  char key[24];snprintf(key,sizeof key,"data[%d]",i);
+  FSkinRow *r=skinFind(&slotSkin,key);
+  if(!r||!*r->anchor)return;
+  Sprite *s=sprite(r->anchor,r->pos);
+  if(!s||!s->t.data||s->xy[0]+s->t.w>1024||s->xy[1]+s->t.h>768)return;
+  slotX[i]=s->xy[0];slotY[i]=s->xy[1];
+  for(int j=0;j<i;j++)if(slotX[i]==slotX[j]&&slotY[i]==slotY[j])return;
+ }
+ slotAnchors=9;
+}
 #include "effects.h"
 #include "title_vm.h"
 static void titleScreen(void){
@@ -79,7 +108,7 @@ static void titleScreen(void){
  if(genericUI){
   for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff28190f+(y/45)*0x010101;
   text32(U"CS2 NX",144,164,56,0xfafafa);
-  text32(U"CAT SYSTEM 2    /    PREVIEW  0.7",148,208,18,0xbce6a2);
+  text32(U"CAT SYSTEM 2    /    PREVIEW  0.8",148,208,18,0xbce6a2);
   const char32_t *items[]={U"Start / Continue",quickExists?U"Quick load":U"Quick load  (empty)",large?U"Text size   Large":U"Text size   Normal",U"Exit"};
   for(int i=0;i<4;i++){
    int y=306+i*65;
@@ -102,6 +131,25 @@ static void titleScreen(void){
  memcpy(titleBase,pixels,sizeof pixels);flakes(0);
 }
 static void slotPath(char *path,int i){snprintf(path,128,ROOT "slot%02d.bin",i+1);}
+static int newestSlot=-2;
+static void slotStart(void){
+ if(!genericUI||!slotRow("bg",screen==LOAD))return;
+ if(newestSlot==-2){
+  newestSlot=-1;char best[20]={0};
+  for(int i=0;i<90;i++){
+   char path[128],name[160],date[20]={0};slotPath(path,i);
+   snprintf(name,sizeof name,"%s.ui",path);
+   FILE *f=fopen(name,"rb");if(!f)continue;
+   int valid=fread(date,1,19,f)==19;fclose(f);
+   if(!valid||date[4]!='/'||date[10]!=' '||strcmp(date,best)<=0)continue;
+   f=fopen(path,"rb");if(!f)continue;
+   U num=0;if(!fseek(f,72,SEEK_SET))fread(&num,4,1,f);fclose(f);
+   if(num){strcpy(best,date);newestSlot=i;}
+  }
+ }
+ if(newestSlot>=0)slotPage=newestSlot/9;
+}
+
 static Texture galleryView;
 static int gallerySlot;
 static int galleryGroup(int who,int page,int slot){
@@ -147,20 +195,34 @@ static void panel(Page *pages,int cur){
   }else basicSettings();
  }else if(screen==SAVE||screen==LOAD){
   int load=screen==LOAD,base=load?10:0;
-  layer("sl_base",load,0,0);
-  for(int i=0;i<10;i++)layer("sl_base",100+100*load+i+20*(slotPage==i),0,0);
-  for(int i=0;i<5;i++)if(i!=3)layer("sl_base",150+100*load+i,0,0);
+  slotPart("bg",load,load);
+  slotLayout();
+  for(int i=0;i<10;i++){
+   char key[24];snprintf(key,sizeof key,"page[%d]",i);
+   slotPart(key,2*load+(slotPage==i),100+100*load+i+20*(slotPage==i));
+  }
+  for(int i=0;i<5;i++)if(i!=3){
+   char key[24];snprintf(key,sizeof key,"sysbtn[%d]",i);
+   slotPart(key,10*load,150+100*load+i);
+  }
   for(int i=0;i<9;i++){
-   int x=38+i%3*317,y=135+i/3*168,index=slotPage*9+i;
+   int x=slotAnchors==9?slotX[i]:38+i%3*317;
+   int y=slotAnchors==9?slotY[i]:135+i/3*168,index=slotPage*9+i;
    char path[128];slotPath(path,index);FILE *f=fopen(path,"rb");U num=0;
    if(f){fseek(f,72,SEEK_SET);fread(&num,4,1,f);fclose(f);}
-   layer("sl_panel",base+!!num,x,y);
-   if(hot&&focus==i)layer("sl_panel",base+2,x,y);
-   layer("sl_panel",base+3,x,y);
+   slotImage("data","sl_panel",base+!!num,x,y);
+   if(hot&&focus==i)slotImage("data","sl_panel",base+2,x,y);
+   slotImage("data","sl_panel",base+3,x,y);
    int number=index+1;
-   if(number>=10)layer("sys_saveload_no",100*load+number/10,x+210,y+26);
-   layer("sys_saveload_no",100*load+number%10,x+(number<10?210:226),y+26);
-   if(num)showPreview(path,x,y);
+   if(number>=10)slotImage("font_panelno","sys_saveload_no",100*load+number/10,x+210,y+26);
+   slotImage("font_panelno","sys_saveload_no",100*load+number%10,x+(number<10?210:226),y+26);
+   if(num){
+    if(slotSkin.dateMask==0x3fff)slotImage("data","sl_panel",base+4,x,y);
+    showPreview(path,x,y);
+    if(index==newestSlot)slotImage("data","sl_panel",39,x,y);
+    char key[24];snprintf(key,sizeof key,"clip[%d]",i);
+    FSkinRow *r=slotRow(key,load);if(r)layer(r->file,r->id[load],0,0);
+   }
   }
   if(notice)label(notice==1?"SAVED":notice==2?"A: OVERWRITE  B: CANCEL":"UNAVAILABLE",530,650);
  }else if(screen==LOG){

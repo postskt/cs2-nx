@@ -1,7 +1,7 @@
 #pragma once
 // Named sprite tables. A row can inherit its atlas from a parent array.
-typedef struct {char name[48],file[48];int id[4];unsigned mask;} FSkinRow;
-typedef struct {FSkinRow row[128];int count;} FSkin;
+typedef struct {char name[48],file[48];char anchor[48];int pos,id[16];unsigned mask;} FSkinRow;
+typedef struct {FSkinRow row[128];int count,datePos[14],dateMask;char dateFont[48];} FSkin;
 static FSkinRow *skinFind(FSkin *skin,const char *name){
  for(int i=0;i<skin->count;i++)if(!strcmp(skin->row[i].name,name))return skin->row+i;
  return NULL;
@@ -18,11 +18,28 @@ static int skinParse(FSkin *skin){
    while(*(p=ws(p))){
     if(n==24){n=0;break;}
     size_t len=strcspn(p," \t");
-    cols[n++]=len==4&&!strncmp(p,"FILE",4)?4:
-      len==4&&!strncmp(p,"ID.",3)&&p[3]>='0'&&p[3]<='3'?p[3]-'0':-1;
+    int col=-1;
+    if(len==4&&!strncmp(p,"FILE",4))col=16;
+    else if(len==4&&!strncmp(p,"POS2",4))col=17;
+    else if((len==4||len==5)&&!strncmp(p,"ID.",3)&&isdigit((unsigned char)p[3])){
+     char *end;long id=strtol(p+3,&end,10);
+     if(end==p+len&&id<16)col=id;
+    }
+    cols[n++]=col;
     p+=len;
    }
    continue;
+  }
+  if(!strncmp(p,"data ptype NUM_O2 ",18)){
+   int id,div;char font[48],field;
+   if(sscanf(p+18,"%d %47s DATE_%c:%d",&id,font,&field,&div)==4&&(unsigned)id<65536&&field){
+    const char *fields="YMDHNS",*at=strchr(fields,field);
+    int place=div==1?0:div==10?1:div==100?2:div==1000?3:-1;
+    if(at&&place>=0&&place<(at==fields?4:2)&&(!skin->dateMask||!strcmp(font,skin->dateFont))){
+     int k=3+2*(at-fields)-place;
+     strcpy(skin->dateFont,font);skin->datePos[k]=id;skin->dateMask|=1<<k;
+    }
+   }
   }
   if(!n)continue;
   FSkinRow r={0};
@@ -31,7 +48,13 @@ static int skinParse(FSkin *skin){
   for(int j=0;j<n;j++){
    p=ws(p);len=strcspn(p," \t");
    if(!len)break;
-   if(cols[j]==4){
+   if(cols[j]==17){
+    size_t k=strspn(p,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
+    if(k&&k<sizeof r.anchor&&k+1<len&&p[k]==':'){
+     char *end;long id=strtol(p+k+1,&end,10);
+     if(end==p+len&&id>=0&&id<=65535){memcpy(r.anchor,p,k);r.pos=id;}
+    }
+   }else if(cols[j]==16){
     if(len>=sizeof r.file||strspn(p,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=len)break;
     memcpy(r.file,p,len);
    }else if(cols[j]>=0){
@@ -40,7 +63,14 @@ static int skinParse(FSkin *skin){
    }
    p+=len;
   }
-  if(!*r.file&&!r.mask)continue;
+  if(!*r.file&&!r.mask&&!*r.anchor)continue;
+  FSkinRow *old=skinFind(skin,r.name);
+  if(old){
+   if(*r.file)strcpy(old->file,r.file);
+   if(*r.anchor){strcpy(old->anchor,r.anchor);old->pos=r.pos;}
+   for(int k=0;k<16;k++)if(r.mask&(1u<<k))old->id[k]=r.id[k];
+   old->mask|=r.mask;continue;
+  }
   if(skin->count==128)return 0;
   skin->row[skin->count++]=r;
  }

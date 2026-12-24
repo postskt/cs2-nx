@@ -147,6 +147,18 @@ tabs[1] 72 31
 tabs 100 atlas plane
 #OBJECT FILE ID.3 ID.0
 bg another 48 11
+#OBJECT FILE
+slots bank
+#OBJECT ID.0 ID.3
+slots[0] 10 13
+#OBJECT ID.10 ID.13
+slots[0] 20 23
+#OBJECT POS2 PRI
+slots[0] other:1100 90
+slots[1] ../bad:12 91
+#START
+data ptype NUM_O2 100 digits DATE_Y:1000
+data ptype NUM_O2 151 digits DATE_S:1
 """)
     (root/"events.fes").write_text(r"""#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
 part[0] a 0 1 pl 1 1 1

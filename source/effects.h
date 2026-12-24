@@ -20,6 +20,22 @@ static void savePreview(const char *path){
  if(t)strftime(date,sizeof date,"%Y/%m/%d %H:%M:%S",t);
  fwrite(date,1,sizeof date,f);fwrite(thumb,1,sizeof thumb,f);fclose(f);
 }
+static int slotDate(const char *date,int x,int y){
+ if(slotLoaded<=0||slotSkin.dateMask!=0x3fff)return 0;
+ FSkinRow *font=skinFind(&slotSkin,slotSkin.dateFont),*panel=skinFind(&slotSkin,"data");
+ if(!font||!*font->file||!panel||!*panel->file)return 0;
+ int px[14],py[14],digit[14];
+ for(int i=0;i<14;i++){
+  digit[i]=date[i+(i>=4)+(i>=6)+(i>=8)+(i>=10)+(i>=12)]-'0';
+  if((unsigned)digit[i]>9)return 0;
+  Sprite *pos=sprite(panel->file,slotSkin.datePos[i]);
+  if(!pos||!pos->t.data)return 0;
+  px[i]=pos->xy[0];py[i]=pos->xy[1];
+  Sprite *num=sprite(font->file,digit[i]);if(!num||!num->t.data)return 0;
+ }
+ for(int i=0;i<14;i++)layer(font->file,digit[i],x+px[i],y+py[i]);
+ return 1;
+}
 static void showPreview(const char *path,int x,int y){
  char name[160],date[32];snprintf(name,sizeof name,"%s.ui",path);
  FILE *f=fopen(name,"rb");if(!f)return;
@@ -28,6 +44,7 @@ static void showPreview(const char *path,int x,int y){
  if(!ok)return;
  Texture t={&pic[0][0],152,114,"slot"};
  paint(&t,160+(x+13)*15/16,(y+17)*15/16,143,107,0,0,152,114);
+ if(slotDate(date,x,y))return;
  date[10]=date[19]=0;
  for(int j=0;j<2;j++){U text[32];decode((unsigned char*)date+j*11,text,32);draw(text,160+(x+182)*15/16,(y+90+j*33)*15/16,17,0x344882);}
 }

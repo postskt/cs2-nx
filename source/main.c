@@ -365,7 +365,7 @@ int main(void){
       if(readChart()||nativeChart())screen=GRAPH;else uiSound(2);
      }else{
       Sprite *base=sprite(code==-3?"sys_config":"sl_base",code==-2);
-      if((base&&base->t.data)||(code==-3&&configRow("bg",0))){
+      if((base&&base->t.data)||(code==-3?configRow("bg",0):slotRow("bg",code==-2))){
        if(code==-1)snapshot();
        screen=code==-1?SAVE:code==-2?LOAD:CONFIG;
       }else uiSound(2);
@@ -463,7 +463,7 @@ int main(void){
       FILE *f=fopen(path,"rb");int exists=f!=NULL;if(f)fclose(f);
       if(cur!=high)notice=3;
       else if(exists&&notice!=2)notice=2;
-      else if(saveState(path,pages+cur%64,state==2?-(cur+1):cur+1)){savePreview(path);notice=1;}else notice=3;
+      else if(saveState(path,pages+cur%64,state==2?-(cur+1):cur+1)){savePreview(path);newestSlot=slotPage*9+focus;notice=1;}else notice=3;
      }else{
       Page loaded={0};int num;
       if(loadState(path,&loaded,&num)){
@@ -571,6 +571,7 @@ int main(void){
    screen=suspended->menu;focus=suspended->who;gallerySlot=suspended->entry;
    endCollectionScene(pages);title=dirty=1;k=0;audioStopVoice();audioPlayBgm("bgm01");
   }
+  if(oldScreen!=screen&&(screen==SAVE||screen==LOAD))slotStart();
   if(state==2&&pendingVar>=0&&!screen&&!oldTitle&&(!choosing||accept)&&oldScreen==0){
    dirty=1;state=openForm();
   }
@@ -672,6 +673,7 @@ int main(void){
     FSkinRow *r=configRow("tab[0]",1);
     fprintf(events,"config rows=%d tab0=%s:%d parent=%d\n",configSkin.count,r?r->file:"fallback",r?r->id[1]:-1,fes.num);
    }
+   if(events&&slotLoaded)fprintf(events,"saveload rows=%d anchors=%d last=%d,%d date=%x newest=%d page=%d\n",slotSkin.count,slotAnchors,slotX[8],slotY[8],slotSkin.dateMask,newestSlot,slotPage);
    if(events&&basicLoaded)fprintf(events,"basic rows=%d\n",basicSkin.count);
    if(events){fprintf(events,"step=%d screen=%d focus=%d pending=%d pc=%u\n",panelTest,screen,formPos,pendingVar,pc);fclose(events);}
    if(++panelTest==9){panelTest=0;drawForm();panelShot("returned",formPos,0);}

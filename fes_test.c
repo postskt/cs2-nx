@@ -29,6 +29,10 @@ int main(int argc,char **argv){
   FSkinRow *r=skinFind(&skin,"tabs[1]");
   assert(r&&!strcmp(r->file,"atlas")&&r->id[0]==31&&r->id[1]==72);
   assert(skinFind(&skin,"bg")->id[3]==48);
+  r=skinFind(&skin,"slots[0]");
+  assert(r&&!strcmp(r->file,"bank")&&r->id[0]==10&&r->id[3]==13&&r->id[10]==20&&r->id[13]==23);
+  assert(!strcmp(r->anchor,"other")&&r->pos==1100&&!skinFind(&skin,"slots[1]"));
+  assert(skin.dateMask==0x2001&&skin.datePos[0]==100&&skin.datePos[13]==151);
   assert(!skinLoad(&skin,"./absent.fes")&&fes.text==parent);
   puts("FES column order / inherited atlas / suspended parent OK");
   int result=-1;
