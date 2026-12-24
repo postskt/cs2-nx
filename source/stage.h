@@ -87,16 +87,17 @@ static void startPageVoice(void){
  if(voiceChunk&&beginVoiceChannel())
   actingStart=voiceStart=SDL_GetTicks();
 }
+static U musicMs,voiceMs;
 static void cue(Page *p,int fresh,int fast){
  nx_blink(eyesOn);
  U t0=SDL_GetTicks();prepareCast(p,fresh);bindFaces(p);actorMs=SDL_GetTicks()-t0;
- storyMusic(p->bus);
- loadLip(fast?"":p->voice);
+ t0=SDL_GetTicks();storyMusic(p->bus);musicMs=SDL_GetTicks()-t0;t0=SDL_GetTicks();
+ loadLip((fast||speaker<0)?"":p->voice);
  if(fast)audioStopVoice();
  else if(*p->voice||!fresh||!settings.value[CFG_CONTVOICE]||!audioReady||!Mix_Playing(0))
   prepareVoice(p->voice,speaker>=0&&storyRig[speaker]);
  if(!fast&&*p->voice)pcmEnvelope();
- U now=SDL_GetTicks();beginActing(p,now,fresh);
+ U now=SDL_GetTicks();voiceMs=now-t0;beginActing(p,now,fresh);
  for(int i=0;i<5;i++)trackExpression(i,now);
 }
 static void prepareActors(Page *p){prepareCast(p,0);}

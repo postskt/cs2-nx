@@ -42,6 +42,13 @@ static void predictCast(Page *p){
   const char *cmd=(const char*)s;
   if(!strncmp(cmd,"next ",5)||!strncmp(cmd,"fex ",4)||!strncmp(cmd,"goto ",5))break;
   int i;char value[96];
+  if(!strncmp(cmd,"eg ",3)){
+   if(sscanf(cmd,"eg %d %95s",&i,value)==2&&(unsigned)i<6&&
+      !strpbrk(value,"$,")&&strcmp(value,"pos")&&strcmp(value,"arc")&&
+      strcmp(value,"stop")&&strcmp(value,"fade")&&strcmp(value,"blend")&&
+      strncmp(value,"m2",2)&&strncmp(value,"amove",5))queueWarm(value,-1);
+   continue;
+  }
   if(!mask&&sscanf(cmd,"rwipe %63s %d",value,&i)==2&&i>0&&i<=600){
    queueWarm(value,0);mask=1;continue;
   }

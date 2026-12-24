@@ -362,7 +362,7 @@ static void applyMix(void){
  int bg=settings.value[CFG_BGM],duck=settings.value[CFG_DUCK];
  SDL_AtomicSet(&gain,configLevel(ducking&&duck<bg?CFG_DUCK:CFG_BGM));
  if(audioReady){
-  Mix_Volume(0,roleGain(lastVoice,0,0));Mix_Volume(1,configLevel(CFG_SE));Mix_Volume(2,roleGain(systemKey,1,auditioning));
+  Mix_Volume(0,roleGain(lastVoice,0,0));Mix_Volume(1,configLevel(CFG_SE));refreshEffects();Mix_Volume(2,roleGain(systemKey,1,auditioning));
  }
 }
 static void options(int write){

@@ -20,7 +20,9 @@ static int saveCursor,restoreCursor=-1;
 static AudioPosition restorePosition;
 static int restoreMusic;
 static void (*movieEvent)(const char *);
-typedef struct {U name[96],text[1024];char voice[96],bgm[96],se[96],motion[5][256],fg[5][96],bg[96];int expr[5],arc[5][5];Placement place[5];StageEffects fx;MusicBus bus[4];} Page;
+typedef struct {char key[64];int x,y,alpha;} Overlay;
+typedef struct {char key[64];int count,speed,drift,alpha;} Snow;
+typedef struct {U name[96],text[1024];char voice[96],bgm[96],se[96],motion[5][256],fg[5][96],bg[96];int expr[5],arc[5][5];Placement place[5];StageEffects fx;MusicBus bus[4];Overlay overlay[6];int suppressMessage;Snow snow[2];} Page;
 static unsigned short cp[65536];
 static U map[256][2],maps,pc,count,base,size;
 static unsigned char *buf;
@@ -154,7 +156,28 @@ static int backgroundCall(Page *p,const char *arg){
  if(ok&&result[0]){strcpy(p->bg,result);galleryMark('C',result);return 1;}
  return 0;
 }
+// Optional route trace covers intermediate scenes without a dialogue page.
+static int traceRoute;
+static U traceHash,traceJumps,traceIndirect;
+static void startTrace(void){
+ traceRoute=1;traceHash=traceJumps=traceIndirect=0;
+}
+static void endTrace(FILE *out){
+ fprintf(out,"trace jumps=%u indirect=%u crc=%08x\n",traceJumps,traceIndirect,traceHash);
+ traceRoute=0;
+}
+// Consume stops only in the advance that crossed them; they are not save state.
+enum { StopContinuous=1,StopJump=2 };
+static unsigned navigationStop;
+static int navigationCommand(const char *cmd){
+ if(!strcmp(cmd,"skipstop"))navigationStop|=StopContinuous|StopJump;
+ else if(!strcmp(cmd,"jumpstop"))navigationStop|=StopJump;
+ else return 0;
+ return 1;
+}
 static int advance(Page *p){
+ navigationStop=0;
+ memset(effects,0,sizeof effects);memset(&queuedFx,0,sizeof queuedFx);
  memset(pendingTrack,0,sizeof pendingTrack);scriptAt=0;
  if(pendingVar>=0)return 2;
  p->voice[0]=p->se[0]=0;memset(p->arc,0,sizeof p->arc);memset(&p->fx,0,sizeof p->fx);p->name[0]=p->text[0]=0;
@@ -174,7 +197,7 @@ static int advance(Page *p){
    case 48:{
     const char *cmd=guard((char*)s);
     if(!cmd)return -1;
-    if(!*cmd)break;
+    if(!*cmd||navigationCommand(cmd))break;
     char form[64];int slot;
     if(sscanf(cmd,"fex sel %63s %d",form,&slot)==2){
      if((unsigned)slot>=1024)return -1;
@@ -186,11 +209,19 @@ static int advance(Page *p){
     command(p,cmd);galleryEvent(cmd,p);captureActing(p,cmd);char k[64];
     if(sscanf(cmd,"next %55s",k)==1){
      if(!strncmp(k,"$str",4)){
+      if(traceRoute)traceIndirect++;
       char *end;long id=strtol(k+4,&end,10);
       if(end==k+4||*end||id<0||id>=1024||!*strings[id]||strlen(strings[id])>58)return -1;
       strcpy(k,strings[id]);
      }
-     if(strlen(k)<4||strcasecmp(k+strlen(k)-4,".cst"))strcat(k,".cst");if(!scene(k))return -1;
+     if(strlen(k)<4||strcasecmp(k+strlen(k)-4,".cst"))strcat(k,".cst");
+     if(traceRoute){
+      traceJumps++;
+      traceHash=crc32(traceHash,(const Bytef*)curScene,strlen(curScene)+1);
+      traceHash=crc32(traceHash,(const Bytef*)&pc,sizeof pc);
+      traceHash=crc32(traceHash,(const Bytef*)k,strlen(k)+1);
+     }
+     if(!scene(k))return -1;
     }else if(!strncmp(cmd,"goto ",5))return -1;
    }
   }

@@ -1,6 +1,7 @@
 // Single producer (render thread), single decoder. Only the render thread touches
 // sprites[], the script, and GPU memory. Ready pixels move into the sprite LRU.
-enum { WarmSlots=15, WarmLimit=12*1024*1024, WQueued=1,WBusy,WReady };
+// Retain a large decoded body plus its face layers until the render thread takes it.
+enum { WarmSlots=15, WarmLimit=24*1024*1024, WQueued=1,WBusy,WReady };
 typedef struct {Sprite sprite;U order;int state;} WarmJob;
 static struct {
  SDL_mutex *lock;SDL_cond *changed;SDL_Thread *thread;

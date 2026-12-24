@@ -3,6 +3,7 @@ static struct {
  SDL_Thread *thread;SDL_mutex *lock;SDL_sem *wake;SDL_cond *done;
  char want[128],busy[128];Texture ready;
  char voiceWant[96],voiceBusy[96],voiceKey[96];Mix_Chunk *voice;U voiceHits;
+ char musicWant[96],musicBusy[96],musicKey[96];unsigned char *music;U musicSize,musicHits;
  int stop,requests,hits,decoded,joined;U waitMs;
 } prefetch;
 // Build the exact opaque stage canvas privately. The worker never writes
@@ -49,6 +50,18 @@ static int backgroundWorker(void *unused){
    }else if(chunk)Mix_FreeChunk(chunk);
    SDL_CondBroadcast(prefetch.done);SDL_UnlockMutex(prefetch.lock);continue;
   }
+  if(!*prefetch.want&&*prefetch.musicWant){
+   char key[96],path[180];U size=0;
+   strcpy(key,prefetch.musicWant);prefetch.musicWant[0]=0;
+   strcpy(prefetch.musicBusy,key);SDL_UnlockMutex(prefetch.lock);
+   unsigned char *data=pathFor(path,key,"ogg")?asset_bytes(path,&size):NULL;
+   SDL_LockMutex(prefetch.lock);prefetch.musicBusy[0]=0;
+   if(data&&size&&size<=12*1024*1024&&!*prefetch.musicWant){
+    free(prefetch.music);prefetch.music=data;prefetch.musicSize=size;
+    strcpy(prefetch.musicKey,key);
+   }else free(data);
+   SDL_UnlockMutex(prefetch.lock);continue;
+  }
   Texture t={0};strcpy(t.key,prefetch.want);prefetch.want[0]=0;
   strcpy(prefetch.busy,t.key);SDL_UnlockMutex(prefetch.lock);
   char path[180];
@@ -71,7 +84,7 @@ static void stopPrefetch(void){
   SDL_LockMutex(prefetch.lock);prefetch.stop=1;SDL_UnlockMutex(prefetch.lock);
   SDL_SemPost(prefetch.wake);SDL_WaitThread(prefetch.thread,NULL);
  }
- free(prefetch.ready.data);
+ free(prefetch.ready.data);free(prefetch.music);
  if(prefetch.voice)Mix_FreeChunk(prefetch.voice);
  if(prefetch.lock)SDL_DestroyMutex(prefetch.lock);
  if(prefetch.done)SDL_DestroyCond(prefetch.done);
@@ -108,8 +121,19 @@ static Mix_Chunk *takeVoice(const char *key){
  }
  return v?v:decodeSound(key);
 }
+// Transfer ownership only on a hit. Never block audio startup on speculative I/O.
+static unsigned char *takeMusicBytes(const char *key,U *size){
+ if(!prefetch.thread)return NULL;
+ unsigned char *data=NULL;
+ SDL_LockMutex(prefetch.lock);
+ if(prefetch.music&&!strcasecmp(key,prefetch.musicKey)){
+  data=prefetch.music;*size=prefetch.musicSize;prefetch.music=NULL;
+  prefetch.musicKey[0]=0;prefetch.musicHits++;
+ }
+ SDL_UnlockMutex(prefetch.lock);return data;
+}
 static void lookAhead(const Page *p){
- int bg=0,voice=0;
+ int bg=0,voice=0,music=0;
  if(!prefetch.thread||!buf||base>size||pc>=count)return;
  for(U j=pc;j<count&&j-pc<256;j++){
   U off=get32(buf+base-4*(count-j));if(size-base<3||off>size-base-3)break;
@@ -127,7 +151,21 @@ static void lookAhead(const Page *p){
    }
    SDL_UnlockMutex(prefetch.lock);
   }
-  if(voice&&bg)break;
+  if(!music&&audioReady&&!strncmp(cmd,"bgm ",4)){
+   const char *q=ws(cmd+4);int lane=0;
+   if(isdigit((unsigned char)*q)){char *end;lane=strtol(q,&end,10);q=end;}
+   if((unsigned)lane<4&&sscanf(q,"%95s",key)==1&&!isdigit((unsigned char)*key)&&
+      strcasecmp(key,"end")&&strcasecmp(key,"stop")&&strcasecmp(key,"fade")&&
+      strcasecmp(key,"vol")&&strcasecmp(key,p->bus[lane].key)&&pathFor(path,key,"ogg")){
+    music=1;SDL_LockMutex(prefetch.lock);
+    if(strcasecmp(prefetch.musicKey,key)&&strcasecmp(prefetch.musicBusy,key)&&strcasecmp(prefetch.musicWant,key)){
+     int post=!*prefetch.musicWant;strcpy(prefetch.musicWant,key);
+     if(post)SDL_SemPost(prefetch.wake);
+    }
+    SDL_UnlockMutex(prefetch.lock);
+   }
+  }
+  if(voice&&bg&&music)break;
   if(bg||sscanf(cmd,"bg 0 %95s",key)!=1||!strcasecmp(key,p->bg)||
     !strcasecmp(key,"bg_white")||!strcasecmp(key,"bg_black")||
     (strncasecmp(key,"bg",2)&&strncasecmp(key,"ev_",3))||!pathFor(path,key,"hg3"))continue;

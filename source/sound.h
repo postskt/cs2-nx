@@ -23,9 +23,12 @@ static void closeDecoder(Decoder *d){
  if(d->buf){ov_clear(&d->vf);free(d->buf);}
  memset(d,0,sizeof *d);
 }
-static int openDecoder(Decoder *d,const char *key){
+static unsigned char *takeMusicBytes(const char *key,U *size);
+static int openDecoder(Decoder *d,const char *key,int music){
  char path[180];if(!pathFor(path,key,"ogg"))return 0;
- U size;d->buf=asset_bytes(path,&size);d->len=size;
+ U size=0;d->buf=music?takeMusicBytes(key,&size):NULL;
+ if(!d->buf)d->buf=asset_bytes(path,&size);
+ d->len=size;
  if(!d->buf)return 0;
  ov_callbacks cb={memRead,memSeek,NULL,memTell};
  if(ov_open_callbacks(d,&d->vf,NULL,0,cb)<0){free(d->buf);d->buf=NULL;return 0;}
@@ -83,7 +86,7 @@ static void musicCallback(void *data,Uint8 *out,int len){
  if(peak>64)SDL_AtomicSet(&audible,peak);
 }
 static Mix_Chunk *decodeSound(const char *key){
- Decoder d={0};if(!openDecoder(&d,key))return NULL;
+ Decoder d={0};if(!openDecoder(&d,key,0))return NULL;
  while(SDL_AudioStreamAvailable(d.stream)<16777216&&pump(&d)){}
  SDL_AudioStreamFlush(d.stream);int size=SDL_AudioStreamAvailable(d.stream);
  Uint8 *data=size>0?SDL_malloc(size):NULL;Mix_Chunk *c=NULL;
@@ -106,7 +109,7 @@ static void saveMusicPosition(AudioPosition *pos,const MusicBus *bus){
 static void audioInit(void){
  capturePosition=saveMusicPosition;
  audioReady=SDL_Init(SDL_INIT_AUDIO)==0&&Mix_OpenAudio(44100,AUDIO_S16SYS,2,2048)==0;
- if(audioReady)Mix_Volume(-1,102);
+ if(audioReady){Mix_AllocateChannels(SE_BASE+SE_LANES);Mix_Volume(-1,102);}
 }
 static void audioStopBgm(void){
  if(audioReady)Mix_HookMusic(NULL,NULL);
@@ -128,7 +131,7 @@ static void syncMusic(const MusicBus *bus){
   if(!memcmp(&t->spec,v,sizeof *v))continue;
   if(strcasecmp(t->spec.key,v->key)){
    closeDecoder(&t->d);t->loops=0;
-   if(*v->key&&openDecoder(&t->d,v->key)){
+   if(*v->key&&openDecoder(&t->d,v->key,1)){
     vorbis_comment *c=ov_comment(&t->d.vf,0);
     long long total=ov_pcm_total(&t->d.vf,-1),start=loopTag(c,"LOOPSTART"),end=loopTag(c,"LOOPEND"),len=loopTag(c,"LOOPLENGTH");
     t->start=start>=0&&start<total?start:0;
@@ -190,7 +193,33 @@ static void prepareVoice(const char *key,int defer){
  }
 }
 static void audioPlayVoice(const char *key){prepareVoice(key,0);}
+static Mix_Chunk *effectClips[SE_LANES];
+static int effectLevels[SE_LANES];
+static void refreshEffects(void){
+ for(int i=0;i<SE_LANES;i++)
+  Mix_Volume(SE_BASE+i,configLevel(CFG_SE)*(effectLevels[i]?effectLevels[i]-1:100)/100);
+}
+static unsigned storyEffects(int stop){
+ if(!audioReady)return 0;
+ unsigned played=0;
+ for(int i=0;i<SE_LANES;i++){
+  EffectCue *e=effects+i;int ch=SE_BASE+i;
+  if(stop||e->gain)effectLevels[i]=stop?0:e->gain;
+  if(!stop&&!e->action)continue;
+  Mix_HaltChannel(ch);
+  if(effectClips[i])Mix_FreeChunk(effectClips[i]);
+  effectClips[i]=NULL;
+  if(stop||e->action<0)continue;
+  effectClips[i]=decodeSound(e->key);
+  if(effectClips[i]){
+   Mix_Volume(ch,configLevel(CFG_SE)*(effectLevels[i]?effectLevels[i]-1:100)/100);
+   if(Mix_PlayChannel(ch,effectClips[i],e->loop?-1:0)==ch)played|=1u<<i;
+  }
+ }
+ refreshEffects();return played;
+}
 static void audioQuit(void){
+ storyEffects(1);
  audioStopVoice();audioStopBgm();
  if(audioReady){
   Mix_HaltChannel(1);for(int i=0;i<3;i++)if(sounds[i])Mix_FreeChunk(sounds[i]);

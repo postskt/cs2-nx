@@ -1,6 +1,23 @@
 #ifdef __aarch64__
 #include <arm_neon.h>
 #endif
+// Keep exact matches authoritative. Some scripts pad numeric mask suffixes
+// more than the corresponding archive filenames.
+static Sprite *wipeSprite(const char *key){
+ if(!*key)return NULL;
+ Sprite *s=sprite(key,0);
+ if(s&&s->t.data)return s;
+ const char *suffix=strrchr(key,'_');
+ if(!suffix||strlen(key)>=64)return NULL;
+ suffix++;
+ if(strspn(suffix,"0123456789")!=strlen(suffix))return NULL;
+ while(suffix[0]=='0'&&suffix[1]){
+  char alt[64];int prefix=(int)(strrchr(key,'_')+1-key);
+  memcpy(alt,key,prefix);strcpy(alt+prefix,++suffix);
+  s=sprite(alt,0);if(s&&s->t.data)return s;
+ }
+ return NULL;
+}
 // Constant opacity, same 8-bit truncation as mixPixel. Stage rows are opaque.
 static inline void fadeRow(U *dst,const U *src,int n,int alpha){
  if(alpha<=0){memcpy(dst,src,n*sizeof(U));return;}
@@ -19,6 +36,7 @@ static inline void fadeRow(U *dst,const U *src,int n,int alpha){
 }
 // Capture the stage before dialogue, HUD and shortcuts are composited.
 static struct {
+ LayerJobs jobs;
  Portrait old[5];
  Placement pos[5];
  int center[5],id[5],out[5],blend,staticScene,ready;
@@ -39,6 +57,81 @@ static void arcOffset(int *a,int at,int *x,int *y){
  *x+=lround(a[3]*(cos(angle)-cos(from)));
  *y+=lround(a[4]*(sin(angle)-sin(from)));
 }
+static int hasOverlay(const Page *p){
+ if(tick<sceneFx.jobs.end)return 1;
+ for(int i=0;i<6;i++)if(p->overlay[i].key[0]&&p->overlay[i].alpha)return 1;
+ return 0;
+}
+static void drawOverlays(const Page *p){
+ for(int i=0;i<6;i++){
+  Overlay pose=sampleOverlay(p->overlay+i,sceneFx.jobs.layer+i,tick,sceneFx.jobs.end);
+  const Overlay *o=&pose;if(!*o->key||!o->alpha)continue;
+  U pixel;Sprite solid,*sp;
+  int color=overlayColor(o->key,&pixel);
+  if(color){
+   memset(&solid,0,sizeof solid);sp=&solid;
+   sp->t.data=&pixel;sp->t.w=sp->t.h=1;strcpy(sp->t.key,o->key);
+  }else sp=sprite(o->key,-1);
+  if(!sp||!sp->t.data)continue;
+  int x=(sp->xy[0]+o->x)*15/16,y=(sp->xy[1]+o->y)*15/16;
+  Texture *t=&sp->t;int w=t->w*15/16,h=t->h*15/16;
+  if(color){w=960;h=720;}
+  if(w<1||h<1)continue;
+#ifdef __SWITCH__
+  if(compositor.recording){
+   U first=compositor.count;
+   recordLayer(sp->t.key,sp->id,t->data,t->w,t->h,x+160,y,w,h,0);
+   endActor(first,o->alpha);
+   continue;
+  }
+#endif
+  int left=x<0?-x:0,right=w<960-x?w:960-x;
+  if(left>=right)continue;
+  int col[960];
+  for(int u=left;u<right;u++)col[u-left]=u*t->w/w;
+  for(int j=y<0?-y:0;j<h&&y+j<720;j++){
+   const U *row=t->data+(j*t->h/h)*t->w;
+   U *dst=pixels[y+j]+(160+x+left);
+   int u=0;
+#ifdef __aarch64__
+   // Keep the two rounding stages identical to the scalar compositor.
+   uint8x8_t opacity=vdup_n_u8(o->alpha);
+   for(;u+8<=right-left;u+=8){
+    U src[8];
+    for(int k=0;k<8;k++)src[k]=row[col[u+k]];
+    uint8x8x4_t fg=vld4_u8((const uint8_t*)src);
+    uint8x8x4_t bg=vld4_u8((const uint8_t*)(dst+u));
+    uint8x8_t a=fg.val[3];
+    for(int k=0;k<3;k++){
+     uint8x8_t old=bg.val[k];
+     uint16x8_t sum=vmlal_u8(vmull_u8(old,vmvn_u8(a)),fg.val[k],a);
+     uint8x8_t mix=vshrn_n_u16(vaddq_u16(vaddq_u16(sum,vdupq_n_u16(1)),vshrq_n_u16(sum,8)),8);
+     if(o->alpha<255){
+      uint16x8_t base=vmlsl_u8(vshll_n_u8(old,8),old,opacity);
+      mix=vshrn_n_u16(vmlal_u8(base,mix,opacity),8);
+     }
+     bg.val[k]=mix;
+    }
+    if(o->alpha==255)bg.val[3]=vorr_u8(bg.val[3],vceq_u8(a,vdup_n_u8(255)));
+    vst4_u8((uint8_t*)(dst+u),bg);
+   }
+#endif
+   for(;u<right-left;u++){
+    U c=row[col[u]],a=c>>24;
+    if(!a)continue;
+    if(a==255&&o->alpha==255){dst[u]=c;continue;}
+    U base=dst[u],out=base&0xff000000;
+    for(int shift=0;shift<24;shift+=8){
+     U old=(base>>shift)&255;
+     U mixed=(old*(255-a)+((c>>shift)&255)*a)/255;
+     if(o->alpha<255)mixed=(old*(256-o->alpha)+mixed*o->alpha)>>8;
+     out|=mixed<<shift;
+    }
+    dst[u]=out;
+   }
+  }
+ }
+}
 static void stage(Page *p);
 static void rememberFor(Page *old,Page *next){
  memset(&sceneFx,0,sizeof sceneFx);
@@ -52,7 +145,7 @@ static void rememberFor(Page *old,Page *next){
  // reads cleanStage. Identical static casts cannot start a blend either.
  if(next&&!strcmp(next->bg,old->bg)){
   for(int i=0;i<5;i++)if(next->fx.track[i].move||next->fx.track[i].fade)return;
-  if(!portraitChanged(old,next))return;
+  if(!portraitChanged(old,next)&&!memcmp(old->overlay,next->overlay,sizeof old->overlay))return;
  }
  tick=duration;stage(old);storeStage(cleanStage);
 }
@@ -61,7 +154,7 @@ static void rememberStage(Page *old){rememberFor(old,NULL);}
 #endif
 static void planStage(Page *old,Page *p){
  compositor.revision++;
- duration=tick=0;
+ sceneFx.jobs=queuedFx;duration=queuedFx.end;tick=0;
  int changed=strcmp(old->bg,p->bg)!=0,manual=0;
 #ifdef __SWITCH__
  unsigned bridgeMask=0;
@@ -79,6 +172,8 @@ static void planStage(Page *old,Page *p){
   if(f->fade&&!active[i]&&sceneFx.old[i].layer[0][0])sceneFx.out[i]=1;
   if((!!active[i]!=!!sceneFx.center[i])||((active[i]==2||storyRig[i])&&strcmp(sceneFx.old[i].layer[0],actors[i].layer[0])))changed=1;
  }
+ if(memcmp(old->overlay,p->overlay,sizeof p->overlay))changed=1;
+ if(queuedFx.end)manual=1;
  if(changed&&(!manual||strcmp(old->bg,p->bg))){
   sceneFx.blend=p->fx.time?p->fx.time:18;
   if(sceneFx.blend>duration)duration=sceneFx.blend;
@@ -146,6 +241,7 @@ static void drawStageLayers(Page *p){
    castMask|=1u<<i;
    lip[i]=(!lipsOn||speaker!=i||!samples)?-1.f:talk[i]*.5f;
   }
+  if(hasOverlay(p))castMask=0;
   if(castMask){
    int hit=nx_cast_begin(castMask,lip,&pixels[0][0],faceRows);
    if(hit==2){actorDrawMs=SDL_GetTicks()-stamp;return;}
@@ -193,19 +289,27 @@ static void drawStageLayers(Page *p){
 #ifdef __SWITCH__
  if(castMask)nx_cast_save(castMask,&pixels[0][0]);
 #endif
+ if(hasOverlay(p))drawOverlays(p);
  actorDrawMs=SDL_GetTicks()-stamp;
 }
 static void stage(Page *p){
  int blending=tick<sceneFx.blend;
- int use=compositor.enabled&&!animated&&(live||blending);
+ int use=compositor.enabled&&!animated&&(live||blending||tick<sceneFx.jobs.end);
  for(int i=0;i<5;i++){
   if(sceneFx.out[i]&&tick<p->fx.track[i].fade&&compositor.enabled&&!animated)use=1;
 
  }
+ // At rest the CPU needs a snapshot. Avoid a GPU fence and full readback
+ // for flat layers that can be drawn directly from resident sprites.
+ if((!blending&&!compositor.allowDirect&&!idlePose&&tick>=duration)||
+    (hasOverlay(p)&&!blending&&tick>=sceneFx.jobs.end))use=0;
+#ifndef __SWITCH__
+ if(hasOverlay(p))use=0;
+#endif
  static int masked;
  if(blending){
   if(!tick){
-   Sprite *m=*p->fx.mask?sprite(p->fx.mask,0):NULL;
+   Sprite *m=wipeSprite(p->fx.mask);
    masked=m&&m->t.data;
    if(masked)for(int y=0;y<720;y++){
     U *row=m->t.data+y*m->t.h/720*m->t.w;
@@ -271,7 +375,7 @@ static void stage(Page *p){
  }
 }
 static int refreshFaces(Page *p,int changed){
- if(!changed||animated||tick<=duration||strcmp(p->bg,backdrop.key))return 0;
+ if(hasOverlay(p)||!changed||animated||tick<=duration||strcmp(p->bg,backdrop.key))return 0;
  StageRect area={0};int j=0;
  for(int i=0;i<5;i++)if(active[i]>0){
   Placement a=p->place[i];

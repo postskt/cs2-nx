@@ -1,6 +1,40 @@
 #include <ctype.h>
 static int nums[1024];
 static char strings[1024][96];
+// Opt-in, monotonic completion bits. Never persist ordinary story variables.
+static unsigned char completion[1024],unlocked[1024];
+static void mergeCompletion(void){
+ for(int i=0;i<1024;i++)if(unlocked[i])nums[i]=1;
+}
+static void readCompletion(void){
+ memset(completion,0,sizeof completion);memset(unlocked,0,sizeof unlocked);
+ FILE *f=fopen(ROOT "clear-flags.txt","r");if(!f)return;
+ char line[64],path[96],extra;int id;
+ while(fgets(line,sizeof line,f)){
+  if(sscanf(line,"%d %c",&id,&extra)!=1||(unsigned)id>=1024)continue;
+  completion[id]=1;
+  snprintf(path,sizeof path,ROOT "clear-%d.flag",id);
+  FILE *in=fopen(path,"rb");
+  if(in){unlocked[id]=fgetc(in)=='1';fclose(in);}
+ }
+ fclose(f);mergeCompletion();
+}
+static int finishStory(int persist){
+ int ok=1;
+ for(int i=0;i<1024;i++)if(completion[i]&&!unlocked[i]&&nums[i]==1){
+  unlocked[i]=1;
+  if(!persist)continue;
+  char path[96];snprintf(path,sizeof path,ROOT "clear-%d.flag",i);
+  FILE *out=fopen(path,"wb");
+  if(!out){ok=0;continue;}
+  int written=fputc('1',out);if(fclose(out)||written==EOF)ok=0;
+ }
+ return ok;
+}
+static void resetStoryVars(void){
+ memset(nums,0,sizeof nums);memset(strings,0,sizeof strings);
+ pendingVar=-1;pendingForm[0]=0;mergeCompletion();
+}
 static const char *ws(const char *s){while(*s==' '||*s=='\t')s++;return s;}
 static long atom(const char **s,int *ok){
  const char *a=ws(*s);int type=*a=='#'?1:!strncmp(a,"$str",4)?4:0;
@@ -80,7 +114,7 @@ static int saveWithLog(const char *path,const Page *page,int pageNum,const Page 
  char tmp[256],bak[256];if(strlen(path)>245)return 0;
  snprintf(tmp,sizeof tmp,"%s.tmp",path);snprintf(bak,sizeof bak,"%s.bak",path);
  FILE *f=fopen(tmp,"wb");if(!f)return 0;
- U magic=0x33563253,pnum=(U)pageNum;
+ U magic=0x35563253,pnum=(U)pageNum;
  int ok=fwrite(&magic,4,1,f)==1&&fwrite(curScene,64,1,f)==1&&fwrite(&pc,4,1,f)==1&&
   fwrite(&pnum,4,1,f)==1&&fwrite(nums,sizeof nums,1,f)==1&&
   fwrite(strings,sizeof strings,1,f)==1&&fwrite(page,sizeof *page,1,f)==1;
@@ -106,6 +140,15 @@ static int saveState(const char *path,const Page *page,int num){
 // Keep S2V1/S2V2 layout. Never overwrite live VM variables on a failed read.
 typedef struct {int values[1024];char text[1024][96];Page page;} SavePayload;
 static int validPageData(const Page *p){
+ for(int i=0;i<6;i++){
+  const Overlay *o=p->overlay+i;
+  if(o->key[63]||o->x< -8192||o->x>8192||o->y< -8192||o->y>8192||(unsigned)o->alpha>255)return 0;
+ }
+ for(int i=0;i<2;i++){
+  const Snow *snow=p->snow+i;
+  if(snow->key[63]||(unsigned)snow->count>128||(unsigned)snow->alpha>255||
+     (unsigned)snow->speed>20000||snow->drift< -20000||snow->drift>20000)return 0;
+ }
  if(p->name[95]||p->text[1023]||p->voice[95]||p->bgm[95]||p->se[95]||p->bg[95]||p->fx.mask[63])return 0;
  for(int i=0;i<5;i++)if(p->motion[i][255]||p->fg[i][95])return 0;
  return 1;
@@ -116,14 +159,14 @@ static int loadWithLog(const char *path,Page *page,int *pageNum,Page *ring){
  if(!f)return 0;
  SavePayload *data=calloc(1,sizeof *data);
  U magic=0,savedPc=0,pnum=0;char sc[64]={0};
- int ok=data&&fread(&magic,4,1,f)==1&&(magic==0x31563253||magic==0x32563253||magic==0x33563253)&&
+ int ok=data&&fread(&magic,4,1,f)==1&&(magic==0x31563253||magic==0x32563253||magic==0x33563253||magic==0x34563253||magic==0x35563253)&&
   fread(sc,64,1,f)==1&&sc[0]&&!sc[63]&&fread(&savedPc,4,1,f)==1&&
   fread(&pnum,4,1,f)==1&&pnum&&pnum!=0x80000000u&&
   fread(data->values,sizeof nums,1,f)==1&&fread(data->text,sizeof strings,1,f)==1&&
-  fread(&data->page,magic==0x31563253?offsetof(Page,place):magic==0x32563253?offsetof(Page,bus):sizeof(Page),1,f)==1&&validPageData(&data->page);
+  fread(&data->page,magic==0x31563253?offsetof(Page,place):magic==0x32563253?offsetof(Page,bus):magic==0x33563253?offsetof(Page,overlay):magic==0x34563253?offsetof(Page,snow):sizeof(Page),1,f)==1&&validPageData(&data->page);
  int cursor=-1;AudioPosition pos={0};U script=0,expected=0;
- if(ok&&magic==0x33563253){
-  U sum=crc32(0,(Bytef*)&data->page,sizeof(Page));
+ if(ok&&magic>=0x33563253){
+  U sum=crc32(0,(Bytef*)&data->page,magic==0x33563253?offsetof(Page,overlay):magic==0x34563253?offsetof(Page,snow):sizeof(Page));
   sum=crc32(sum,(Bytef*)data->values,sizeof nums);sum=crc32(sum,(Bytef*)data->text,sizeof strings);
   sum=crc32(sum,(Bytef*)sc,64);sum=crc32(sum,(Bytef*)&savedPc,4);sum=crc32(sum,(Bytef*)&pnum,4);
   ok=fread(&cursor,sizeof cursor,1,f)==1&&cursor>=-1&&cursor<16;
@@ -139,13 +182,13 @@ static int loadWithLog(const char *path,Page *page,int *pageNum,Page *ring){
   MusicBus *v=data->page.bus;strcpy(v->key,data->page.bgm);v->from=v->to=100;v->revision=1;
  }
  int priorCount=0;
- LogRecord *rows=ok&&ring&&magic==0x33563253?logRead(f,&priorCount):NULL;
+ LogRecord *rows=ok&&ring&&magic>=0x33563253?logRead(f,&priorCount):NULL;
  fclose(f);
  for(int i=0;ok&&i<1024;i++)if(data->text[i][95])ok=0;
  if(!ok){free(rows);free(data);return 0;}
  unsigned char *prior=buf;U oldSize=size,oldBase=base,oldCount=count,oldPc=pc;
  char oldScene[64];memcpy(oldScene,curScene,sizeof oldScene);buf=NULL;
- ok=scene(sc)&&savedPc<=count&&(magic!=0x33563253||script==crc32(0,buf,size));
+ ok=scene(sc)&&savedPc<=count&&(magic<0x33563253||script==crc32(0,buf,size));
  // Negative page numbers refer to the instruction immediately after fex sel.
  // Validate the marker before resumePage rewinds it. No VM side effects here.
  if(ok&&(int)pnum<0){
@@ -177,7 +220,7 @@ static int loadWithLog(const char *path,Page *page,int *pageNum,Page *ring){
  }
  free(rows);
  free(prior);pc=savedPc;*pageNum=(int)pnum;
- memcpy(nums,data->values,sizeof nums);memcpy(strings,data->text,sizeof strings);
+ memcpy(nums,data->values,sizeof nums);mergeCompletion();memcpy(strings,data->text,sizeof strings);
  *page=data->page;free(data);restorePosition=pos;restoreMusic=1;restoreCursor=cursor;
  pendingVar=-1;pendingForm[0]=0;scriptAt=0;memset(pendingTrack,0,sizeof pendingTrack);
  return 1;
@@ -186,7 +229,42 @@ static int loadState(const char *path,Page *page,int *num){
  return loadWithLog(path,page,num,NULL);
 }
 #include "stage_commands.h"
+// Transient effects are dispatched only for newly advanced pages.
+enum { SE_LANES=6, SE_BASE=3 };
+typedef struct {char key[96];int action,loop,gain;} EffectCue;
+static EffectCue effects[SE_LANES];
+static void effectCommand(Page *p,const char *s){
+ int lane=0,loop=0,delay=0,volume=100;
+ if(!*s){
+  p->se[0]=0;
+  for(int i=0;i<SE_LANES;i++)effects[i]=(EffectCue){.action=-1};
+  return;
+ }
+ if(isdigit((unsigned char)*s)){
+  char *end;long v=strtol(s,&end,10);
+  if(v<0||v>=SE_LANES||(*end&&!isspace((unsigned char)*end)))return;
+  lane=(int)v;s=ws(end);
+ }
+ EffectCue *e=effects+lane;
+ if(!strncmp(s,"loop ",5)){loop=1;s=ws(s+5);}
+ char key[96]={0};int n=sscanf(s,"%95s %d %d",key,&delay,&volume);
+ if(!*key||!strcmp(key,"end")||!strcmp(key,"stop")){
+  *e=(EffectCue){.action=-1};p->se[0]=0;return;
+ }
+ if(!strcmp(key,"vol")){
+  if(n>=2)e->gain=1+(delay<0?0:delay>100?100:delay);
+  return;
+ }
+ if(!strcmp(key,"loop")||!strcmp(key,"fade"))return;
+ *e=(EffectCue){.action=1,.loop=loop,.gain=n>=3?1+(volume<0?0:volume>100?100:volume):e->gain};
+ strcpy(e->key,key);strcpy(p->se,key);
+}
+#include "overlay_commands.h"
 static void command(Page *p,const char *s){
+ if(!strcmp(s,"wait"))queuedFx.cursor=queuedFx.end;
+ if(!strncmp(s,"particle2 ",10)){snowCommand(p,s+10);return;}
+ if(!strcmp(s,"eg")||!strncmp(s,"eg ",3)){overlayCommand(p,s+2);return;}
+ if(!strncmp(s,"forcemesdel ",12)){p->suppressMessage=atoi(s+12)!=0;return;}
  if(stageCommand(p,s))return;
  if(!strncmp(s,"pcm ",4)){
   char token[96],op[16];
@@ -215,11 +293,7 @@ static void command(Page *p,const char *s){
   if(*v->key)strcpy(p->bgm,v->key);else p->bgm[0]=0;
   return;
  }
- if(!strncmp(s,"se ",3)){
-  char a[96]={0};if(sscanf(s+3,"%95s",a)==1&&!(isdigit((unsigned char)a[0])&&!a[1]))strcpy(p->se,a);
-  return;
- }
- if(!strcmp(s,"se")){p->se[0]=0;return;}
+ if(!strncmp(s,"se ",3)||!strcmp(s,"se")){effectCommand(p,ws(s+2));return;}
  if(!strncmp(s,"cg ",3)){
   int slot=0;char a[96]={0};
   if(sscanf(s+3,"%d %95s",&slot,a)==2){if(slot==0&&strchr(a,'_'))strcpy(p->bg,a);}

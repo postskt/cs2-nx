@@ -40,14 +40,31 @@ static void readRigs(void){
  fclose(f);
 }
 typedef struct {char name[96];U offset,count;} LipTrack;
+// Keep the sorted directory resident, not the per-line envelope payload.
+static LipTrack *lipIndex;
+static long lipCount;
+static void initLipIndex(void){
+ FILE *f=fopen(ROOT "mouth.idx","rb");
+ if(!f)return;
+ long bytes=fseek(f,0,SEEK_END)?-1:ftell(f);
+ if(bytes>0&&bytes<=4*1024*1024&&bytes%sizeof(LipTrack)==0&&!fseek(f,0,SEEK_SET)){
+  LipTrack *items=malloc(bytes);
+  if(items&&fread(items,1,bytes,f)==(size_t)bytes){
+   lipIndex=items;lipCount=bytes/sizeof(LipTrack);
+  }else free(items);
+ }
+ fclose(f);
+}
 static int loadLip(const char *key){
  samples=0;if(!*key)return 0;
- FILE *f=fopen(ROOT "mouth.idx","rb");
- if(f){
-  fseek(f,0,SEEK_END);long lo=0,hi=ftell(f)/sizeof(LipTrack);
+ FILE *f=lipIndex?NULL:fopen(ROOT "mouth.idx","rb");
+ if(lipIndex||f){
+  long lo=0,hi=lipCount;
+  if(f&&!fseek(f,0,SEEK_END)){long bytes=ftell(f);if(bytes>0)hi=bytes/sizeof(LipTrack);}
   while(lo<hi){
    long mid=(lo+hi)/2;LipTrack rec;
-   if(fseek(f,mid*sizeof rec,SEEK_SET)||fread(&rec,sizeof rec,1,f)!=1)break;
+   if(lipIndex)rec=lipIndex[mid];
+   else if(fseek(f,mid*sizeof rec,SEEK_SET)||fread(&rec,sizeof rec,1,f)!=1)break;
    int cmp=strncasecmp(key,rec.name,sizeof rec.name);
    if(cmp<0)hi=mid;
    else if(cmp>0)lo=mid+1;
@@ -63,7 +80,7 @@ static int loadLip(const char *key){
     break;
    }
   }
-  fclose(f);
+  if(f)fclose(f);
  }
  if(samples)return 2;
  char path[180];if(pathFor(path,key,"lip")&&(f=fopen(path,"rb"))){

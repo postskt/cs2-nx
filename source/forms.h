@@ -178,17 +178,32 @@ static void drawForm(void){
  }
  label("A  SELECT",886,661);
 }
+static FILE *routeLog;
+static void routeMovie(const char *arg){fprintf(routeLog,"movie %.80s\n",arg);}
 static void routeProbe(void){
  FILE *f=fopen(ROOT "routes.probe","rb");if(!f)return;
  FILE *out=fopen(ROOT "routes.log","w");if(!out){fclose(f);return;}
+ void (*oldMovie)(const char*)=movieEvent;
+ routeLog=out;movieEvent=routeMovie;
+ readCompletion();memset(unlocked,0,sizeof unlocked);
  char line[256];int run=0;
  while(fgets(line,sizeof line,f)&&run<12){
-  static Page p;memset(&p,0,sizeof p);memset(nums,0,sizeof nums);memset(strings,0,sizeof strings);
+  static Page p;memset(&p,0,sizeof p);resetStoryVars();
   answerForm(0);if(!initVM())break;initNames();
-  char *cursor=line;int n=0,questions=0,r=-1;
+  U startedAt=SDL_GetTicks();
+  startTrace();char *cursor=line;int n=0,questions=0,r=-1;
   while(n<50000&&questions<64){
    r=advance(&p);if(r<=0)break;
-   if(r==1){n++;continue;}
+   if(r==1){
+    if(*p.fx.mask){
+     const char *suffix=strrchr(p.fx.mask,'_');
+     if(suffix&&suffix[1]=='0'&&strlen(suffix)>3){
+      Sprite *m=wipeSprite(p.fx.mask);
+      fprintf(out,"mask %s resolved=%s\n",p.fx.mask,m?m->t.key:"missing");
+     }
+    }
+    n++;continue;
+   }
    if(!readForm()){r=-2;break;}
    if(reveal.enabled){
     chartProbe(out,run,1);revealProbe(out,run);continue;
@@ -209,9 +224,13 @@ static void routeProbe(void){
    }
    answerForm(formValues[formPos]);questions++;
   }
+  fprintf(out,"elapsed_ms=%u\n",SDL_GetTicks()-startedAt);
+  endTrace(out);
+  if(!r&&pc==count)finishStory(0);
   if(run<3)chartProbe(out,run,2);
   fprintf(out,"run=%d result=%d pages=%d choices=%d scene=%s pc=%u/%u\n",++run,r,n,questions,curScene,pc,count);fflush(out);
  }
+ movieEvent=oldMovie;routeLog=NULL;memset(unlocked,0,sizeof unlocked);
  fclose(f);fclose(out);
  answerForm(0);memset(nums,0,sizeof nums);memset(strings,0,sizeof strings);initVM();initNames();
 }
