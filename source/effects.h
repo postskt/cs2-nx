@@ -112,14 +112,19 @@ static void compose(void){
  }
 }
 static int voicePlayed;
-static void systemVoice(int type){
+static int playSystemKey(const char *key){
  static Mix_Chunk *clip;
- if(!audioReady)return;
+ if(!audioReady)return 0;
+ Mix_Chunk *next=key?decodeSound(key):NULL;
+ if(key&&!next)return 0;
  Mix_HaltChannel(2);
  if(clip)Mix_FreeChunk(clip);
+ clip=next;if(!clip)return 0;
+ Mix_Volume(2,vol[1]*128/10);return Mix_PlayChannel(2,clip,0)==2;
+}
+static void systemVoice(int type){
  char key[48];snprintf(key,sizeof key,"a_system_%03d",type);
- clip=decodeSound(key);
- if(clip){Mix_Volume(2,vol[1]*128/10);if(Mix_PlayChannel(2,clip,0)==2)voicePlayed=type;}
+ if(playSystemKey(key))voicePlayed=type;
 }
 static void sampleText(const char32_t *str,int x,int y,int pt){
  U line[64]={0};

@@ -79,6 +79,14 @@ int main(int argc,char **argv){
   assert(fClick(1,1,&result)&&result==99);
   assert(fes.live.local[8]==0);
   puts("FES indexed compound guards / press-release / right click OK");
+  assert(fLoad("./strings.fes")&&!strcmp(fes.live.obj[0].file,"image"));
+  assert(fClick(0,0,&result)&&result==2&&fes.trial.soundEvent==1);
+  assert(!strcmp(fes.trial.soundKey,"clip_012")&&!strcmp(fes.trial.obj[0].file,"next_image"));
+  assert(!strings[610][0]&&!strcmp(fes.live.obj[0].file,"image"));
+  fCommitStrings(&fes.trial);assert(!strcmp(strings[610],"clip_012"));
+  assert(!fClick(0,1,&result)&&!strcmp(strings[610],"clip_012"));
+  assert(!fStrvar(&fes.trial,"strvar 610 %n 1")&&!fStrvar(&fes.trial,"strvar get 12 1024"));
+  puts("FES strings / formatting / deferred sound / key validation OK");
   assert(fLoad("./parent.fes")&&fes.live.childResult==-1);
   assert(fes.live.global[502]==19&&fes.live.global[77]==2);
   int namedOK=1;

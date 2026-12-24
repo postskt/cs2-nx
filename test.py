@@ -202,6 +202,34 @@ endif
 #part.PUSH_R
 exit 99
 """)
+    (root/"strings.fes").write_text(r"""#MACRO
+g_FILE 608
+g_TYPE 601
+#DEFINE
+SOUND cue
+#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+btn[0] $str600 0 1 pl 1 1 1
+#START
+strvar 600 image
+$g_TYPE = 12
+next WAIT
+#WAIT
+#btn.PUSH_L
+strvar g_FILE clip_%03d $g_TYPE
+strvar get 610 608+@
+cue load $str610
+cue play 1 0
+strvar 611 next_image
+btn[0] load $str611
+strvar 620 done
+next $str620
+#done
+exit 2
+#btn.PUSH_R
+strvar 610 ../unsafe
+cue load $str610
+exit 3
+""")
     (root/"parent.fes").write_text(r"""#MACRO
 g_BASE 500
 g_INDEX 77

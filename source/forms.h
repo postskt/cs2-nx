@@ -95,7 +95,7 @@ static int nativeForm(void){
   FormPart *b=&layout.button[layout.buttons++];
   strcpy(b->key,o->file);b->code=formValues[i];b->id=o->frame[0];b->x=o->x;b->y=o->y;
  }
- memcpy(nums,fes.live.global,sizeof nums);
+ memcpy(nums,fes.live.global,sizeof nums);fCommitStrings(&fes.live);
  formEpoch=SDL_GetTicks();fes.active=1;formCount=fes.num;return 1;
 }
 static void drawNativeForm(int sample){

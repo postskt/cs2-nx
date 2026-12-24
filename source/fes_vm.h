@@ -10,13 +10,16 @@ typedef struct {
  int clock,end,childResult;
  int local[1024],global[1024],n,exitCode,exited,right,current;
  FObject obj[96];
- char cue[48];
+ char cue[48],soundObject[48],soundKey[48];
+ int soundEvent,writes;
+ struct {int id;char value[96];} writeset[64];
 } FState;
 typedef struct {
  char *text,*line[8192];
  unsigned short macro[8192];int macros;
  int count,active,steps,failed,index[16],num,focus,arc[5];
  FState live,trial;
+ char soundNames[48][48];int soundCount;
  char child[48],resume[64];int nested,pressed,fadeIn,fadeOut;
 } FVM;
 static FVM fes;
@@ -170,6 +173,56 @@ static int fExpr(FState *s,const char **q,int min,int depth,int eval,int *ok){
 static int fCalc(FState *s,const char **q,int level,int *ok){
  return fExpr(s,q,1,level,1,ok);
 }
+// Only writes made by the current form are copied on event dispatch.
+static const char *fString(FState *s,int id){
+ if((U)id>=1024)return NULL;
+ for(int i=0;i<s->writes;i++)if(s->writeset[i].id==id)return s->writeset[i].value;
+ return strings[id];
+}
+static void fCommitStrings(FState *s){
+ for(int i=0;i<s->writes;i++)strcpy(strings[s->writeset[i].id],s->writeset[i].value);
+}
+static const char *fResolve(FState *s,const char *token){
+ if(strncmp(token,"$str",4))return token;
+ char *end;long id=strtol(token+4,&end,10);
+ if(end==token+4||*end||id<0||id>=1024)return NULL;
+ return fString(s,(int)id);
+}
+static int fKey(FState *s,const char *token,char *dst){
+ const char *name=fResolve(s,token);
+ if(!name||!*name||strlen(name)>=48||name[strspn(name,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")])return 0;
+ memmove(dst,name,strlen(name)+1);return 1;
+}
+static int fStrvar(FState *s,const char *line){
+ char a[96]={0},b[96],c[96]={0},tail,tmp[96];
+ int n=sscanf(line,"%*s %95s %95s %95s %c",a,b,c,&tail);
+ int get=!strcmp(a,"get"),dest;
+ if(n<2||n>3||!fInt(s,get?b:a,&dest)||(U)dest>=1024)return 0;
+ const char *value=NULL;
+ if(get){
+  if(n!=3)return 0;
+  const char *q=c;int ok=1,id=fCalc(s,&q,0,&ok);
+  if(!ok||*q)return 0;
+  value=fString(s,id);
+ }else if(n==2)value=fResolve(s,b);
+ else{
+  const char *q=c;int ok=1,num=fCalc(s,&q,0,&ok);
+  const char *fmt=strchr(b,'%');
+  if(!ok||*q||!fmt)return 0;
+  const char *suffix=fmt+1;int width=0;
+  if(*suffix=='0'&&suffix[1]>='1'&&suffix[1]<='9'){width=suffix[1]-'0';suffix+=2;}
+  if(*suffix!='d'||strchr(suffix+1,'%'))return 0;
+  int size=snprintf(tmp,sizeof tmp,"%.*s%0*d%s",(int)(fmt-b),b,width,num,suffix+1);
+  if(size<0||size>=sizeof tmp)return 0;
+  value=tmp;
+ }
+ if(!value||strlen(value)>=96)return 0;
+ int at=0;while(at<s->writes&&s->writeset[at].id!=dest)at++;
+ if(at>=64)return 0;
+ if(at==s->writes)s->writes++;
+ s->writeset[at].id=dest;memmove(s->writeset[at].value,value,strlen(value)+1);
+ return 1;
+}
 static int fCondition(FState *s,const char *src,int *ok){
  int result=fCalc(s,&src,0,ok);
  if(*src)*ok=0;
@@ -236,7 +289,30 @@ static int fRun(FState *s,const char *label,int depth){
   }
   if(!active[level])continue;
   char obj[64]={0},op[64]={0},a[64]={0},b[64]={0};
-  int fields=sscanf(l,"%63s %63s %63s %63s",obj,op,a,b);
+  sscanf(l,"%63s %63s %63s %63s",obj,op,a,b);
+  if(!strcmp(obj,"strvar")){if(!fStrvar(s,l))return 0;continue;}
+  if(!strcmp(obj,"sysvoice")){
+   int k;if(!fInt(s,op,&k)||(U)k>=1024)return 0;
+   if((U)s->global[k]>2&&s->global[k]!=-1)s->global[k]=0;
+   continue;
+  }
+  int audioObj=0;
+  for(int j=0;j<fes.soundCount;j++)if(!strcmp(fes.soundNames[j],obj)){audioObj=1;break;}
+  if(!strcmp(op,"load")){
+   int at=fObject(s,obj);
+   if(at>=0){if(!fKey(s,a,s->obj[at].file))return 0;}
+   else{
+    if(!audioObj||strlen(obj)>=48||!fKey(s,a,s->soundKey))return 0;
+    strcpy(s->soundObject,obj);
+   }
+   continue;
+  }
+  if(audioObj&&(!strcmp(op,"channel")||!strcmp(op,"blend")))continue;
+  if(audioObj&&!strcmp(op,"stop")){s->soundEvent=-1;continue;}
+  if(!strcmp(op,"play")&&!strcmp(obj,s->soundObject)){s->soundEvent=1;continue;}
+  if((!strcmp(obj,"next")||!strcmp(obj,"call")||!strcmp(obj,"execfes"))&&!strncmp(op,"$str",4)){
+   if(!fKey(s,op,op))return 0;
+  }
   if(!strcmp(obj,"execfes")&&*op){
    if(strlen(op)>=sizeof fes.child)return 0;
    fes.resume[0]=0;
@@ -248,7 +324,7 @@ static int fRun(FState *s,const char *label,int depth){
   if(fes.nested&&!strcmp(obj,"deletebgbutton"))continue;
   if(fes.nested&&!strcmp(obj,"next")&&!strcasecmp(op,"wait"))return 1;
   if(!strcmp(obj,"call")){
-   if(!strcmp(op,"_SYS_FEXSEL_CAPTURE")||!strcmp(op,"SYSVOICE"))continue;
+   if(!strcmp(op,"_SYS_FEXSEL_CAPTURE")||(!strcmp(op,"SYSVOICE")&&fLabel(op)<0))continue;
    int action=!strcmp(op,"_SYS_SAVE_FORCE")?-1:!strcmp(op,"_SYS_LOAD_FORCE")?-2:!strcmp(op,"_SYS_SYSTEM_FORCE")?-3:0;
    if(action){s->exitCode=action;s->exited=1;return 1;}
   }
@@ -346,6 +422,9 @@ static int fRead(const char *path,int nested){
         nested&&!strcmp(l,"#OBJECT FILE PL PRI DISP ENABLE ID.0")?5:0;
    continue;
   }
+  if(fes.soundCount<48&&(!strncmp(l,"SOUND ",6)||mode==3)){
+   if(sscanf(l,mode==3?"%47s":"SOUND %47s",fes.soundNames[fes.soundCount])==1)fes.soundCount++;
+  }
   if(!mode)continue;
   if(mode==3){sscanf(l,"%*s %47s",s->cue);continue;}
   if(s->n>=96)return 0;
@@ -381,6 +460,10 @@ static int fRead(const char *path,int nested){
   }
  }
  if(!fRun(s,"start",0))return 0;
+ for(int i=0;i<s->n;i++){
+  char *file=s->obj[i].file;
+  if(!strncmp(file,"$str",4)&&!fKey(s,file,file))return 0;
+ }
  if(nested&&fes.child[0])return 1;
  if(!s->n||s->exited)return 0;
  for(int i=0;i<s->n;i++){

@@ -437,6 +437,14 @@ int main(void){
      int status=fFocus(formPos)?fInput(formPos,cancel,held,&code):0;
      if(status==2)layout.age=0;
      if(status!=1)continue;
+     if(fes.trial.soundEvent&&!(suspended&&code<0))
+     {
+      int playedKey=playSystemKey(fes.trial.soundEvent>0?fes.trial.soundKey:NULL);
+      if(panelTest){
+       FILE *trace=fopen(ROOT "systems.log","a");
+       if(trace){fprintf(trace,"sound=%s played=%d\n",fes.trial.soundKey,playedKey);fclose(trace);}
+      }
+     }
     }
     if(code<0){
      if(suspended){uiSound(2);continue;}
@@ -454,7 +462,7 @@ int main(void){
      focus=notice=0;
     }else{
      if(fes.active){
-      memcpy(nums,fes.trial.global,sizeof nums);
+      memcpy(nums,fes.trial.global,sizeof nums);fCommitStrings(&fes.trial);
       fReset();
      }
      for(int j=0;j<layout.writes;j++){
