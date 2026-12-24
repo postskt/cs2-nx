@@ -254,14 +254,40 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["gcc","slot_test.c","-o",exe],check=True)
     subprocess.run([exe],cwd=tmp,check=True)
 
+def replay_fixture(dst):
+    import struct,zlib
+    data, offsets = bytearray(), bytearray()
+    for tag,value in [(48,b"fex sel pick 42"),(32,b"Selected"),(2,b""),(48,b"end_of_kaisou")]:
+        offsets.extend(struct.pack("<I",len(data)))
+        data.extend(bytes((1,tag))+value+b"\0")
+    body=struct.pack("<4I",len(offsets)+len(data),0,0,len(offsets))+offsets+data
+    blob=zlib.compress(body)
+    scene=struct.pack("<8sII",b"CatScene",len(blob),len(body))+blob
+    (dst/"qa.int").write_bytes(struct.pack("<4sI64sII",b"KIF",1,b"qa_pick.cst",80,len(scene))+scene)
+    (dst/"scripts.txt").write_text("demo.int\nqa.int\n")
+    (dst/"choices.txt").write_text("pick 1 First\npick 7 Second\n")
+
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
+    replay_fixture(root)
     exe=root/"collection.exe"
     (root/"extra.index").write_text("C 0 scene0\nC 1 scene1\nM 0 track0\n")
     subprocess.run(["gcc","-I.","-x","c","-","-lz","-o",exe],input=r"""
 #include "source/runtime.h"
 #include <assert.h>
+static void initNames(void){}
+#include "source/recollection.h"
 int main(void){
+ static Page pages[64];
+ nums[42]=91;pages[63].text[0]=77;
+ assert(!beginCollectionScene(pages,"missing.cst"));
+ assert(beginCollectionScene(pages,"qa_pick.cst"));
+ assert(advance(pages)==2&&pendingVar==42);
+ answerForm(7);assert(advance(pages)==1&&nums[42]==7);
+ assert(advance(pages)==0);endCollectionScene(pages);
+ assert(nums[42]==91&&pages[63].text[0]==77&&!galleryPlayback);
+ assert(beginCollectionScene(pages,"qa_pick.cst")&&advance(pages)==2);
+ endCollectionScene(pages);assert(pendingVar==-1&&!pendingForm[0]&&nums[42]==91);
  assert(galleryInit("./")&&!galleryKey('C',0));
  galleryMark('C',"scene0");assert(galleryFlush());
  galleryPlayback=1;galleryMark('C',"scene1");galleryPlayback=0;

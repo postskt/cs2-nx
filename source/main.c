@@ -226,6 +226,15 @@ int main(void){
   galleryInit(ROOT "extra-test/");
   galleryMark('M',"bgm01");extraTrack=0;
   FILE *report=fopen(ROOT "extra.log","w");
+  if(report&&beginCollectionScene(pages,"qa_pick.cst")){
+   int first=advance(pages),opened=first==2?openForm():-1;
+   int options=formCount,second=-1,result=-1;
+   if(opened==2&&options>=2){
+    answerForm(formValues[1]);second=advance(pages);result=nums[42];
+   }
+   fReset();formCount=formPos=0;endCollectionScene(pages);
+   fprintf(report,"pick=%d open=%d choices=%d next=%d value=%d restored=%d\n",first,opened,options,second,result,nums[42]);
+  }
   for(screen=MUSIC;screen<=AFTER;screen++){
    panel(pages,0);panelShot("extra",screen,0);
    FSkin *skin=extraSkin();
@@ -354,7 +363,8 @@ int main(void){
     k=HidNpadButton_B;
    }
   }
-  if(suspended)k&=HidNpadButton_A|HidNpadButton_B|HidNpadButton_Minus|HidNpadButton_X|HidNpadButton_Y;
+  if(suspended&&(k&HidNpadButton_Minus)){title=1;screen=0;k=0;dirty=1;}
+  if(suspended)k&=(state==2?(HidNpadButton_AnyUp|HidNpadButton_AnyDown|HidNpadButton_AnyLeft|HidNpadButton_AnyRight):0)|HidNpadButton_A|HidNpadButton_B|HidNpadButton_Minus|HidNpadButton_X|HidNpadButton_Y;
 
   if(menuVM.ready&&title&&!viewer&&(!screen||screen==EXTRA)){
    int g=screen==EXTRA;
@@ -371,7 +381,7 @@ int main(void){
   int modal=screen||viewer||title||quick>=0;
   if(dy||dx)hot=1;
   saveCursor=formPos;
-  int choosing=state==2&&!screen;
+  int choosing=state==2&&!screen&&!title;
   if(choosing&&reveal.enabled){
    k=0;
    int elapsed=(int)((SDL_GetTicks()-reveal.start)*60ULL/1000);
@@ -424,6 +434,7 @@ int main(void){
      if(status!=1)continue;
     }
     if(code<0){
+     if(suspended){uiSound(2);continue;}
      if(code==-4){
       if(readChart()||nativeChart())screen=GRAPH;else uiSound(2);
      }else{
@@ -691,14 +702,16 @@ int main(void){
    }
    dirty=1;
   }
-  if(suspended&&(title||state!=1)){
+  if(suspended&&!title&&state==2&&pendingVar>=0&&(!choosing||accept))state=openForm();
+  if(suspended&&(title||state<=0)){
+   fReset();memset(&reveal,0,sizeof reveal);formPos=formCount=0;
    cur=suspended->cur;high=suspended->high;started=suspended->started;state=suspended->state;
    screen=suspended->menu;focus=suspended->who;gallerySlot=suspended->entry;
    endCollectionScene(pages);title=dirty=1;k=0;audioStopVoice();audioPlayBgm("bgm01");
   }
   if(oldScreen!=LOG&&screen==LOG){audioStopVoice();logOpen(cur,high);}
   if(oldScreen!=screen&&(screen==SAVE||screen==LOAD)){slotReset();slotStart();}
-  if(state==2&&pendingVar>=0&&!screen&&!oldTitle&&(!choosing||accept)&&oldScreen==0){
+  if(!suspended&&state==2&&pendingVar>=0&&!screen&&!oldTitle&&(!choosing||accept)&&oldScreen==0){
    dirty=1;state=openForm();
   }
   if(!title&&cur==high&&(k&HidNpadButton_L)){
