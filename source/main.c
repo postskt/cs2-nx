@@ -64,6 +64,9 @@ static void label(const char*s,int x,int y){
 typedef __CHAR32_TYPE__ char32_t;
 #include "stage.h"
 #include "dialogue.h"
+static const int shortcuts[]={6,7,9,10,5,12,2,11,8,0,1};
+enum { shortcutCount=sizeof shortcuts/sizeof *shortcuts };
+static int skipToggle;
 #include "read_history.h"
 #include "movie.h"
 static void render(Page *p,int n,int state){
@@ -77,10 +80,10 @@ static void render(Page *p,int n,int state){
   if(p->name[0])animatedLayer("sys_meswnd_a",15,0,512,&fade,0);
  }
 
- static const int icons[]={6,7,9,10,5,12,2,11,8};
+
  for(int i=0;i<13;i++){
   int disabled=(i==11&&!p->voice[0])||(i==10&&!quickExists)||(i==4&&n<=1);
-  layer("sys_meswnd_a",i+(disabled?1100:((quick>=0&&icons[quick]==i)||(autoRead&&i==1))?1200:1000),0,512);
+  layer("sys_meswnd_a",i+(disabled?1100:((quick>=0&&shortcuts[quick]==i)||(autoRead&&i==1)||(skipToggle&&i==0))?1200:1000),0,512);
  }
  if(state<=0)label(state?"UNSUPPORTED / ERROR":"END",88,340);
  static U lastName[96],lastLine[1024];static int lastSize=-1;
@@ -390,6 +393,7 @@ int main(void){
  int seenTest=seenFlag?fgetc(seenFlag):0;if(seenFlag)fclose(seenFlag);
  int choiceProbe=seenTest=='Q'||seenTest=='N',choiceTicks=0;
  if(choiceProbe)settings.value[CFG_CONTAUTO]=seenTest=='Q';
+ int realProbe=seenTest=='T'||seenTest=='H'||seenTest=='J'||seenTest=='K'||seenTest=='U',voiceState=0,spoken=0,probeInput=0;
  FILE *seenLog=seenTest?fopen(ROOT "seen.log","w"):NULL;
  int seenStep=0;
  int reading=-1,letters=0,instant=0;
@@ -406,7 +410,7 @@ int main(void){
   if(ducking!=speaking){ducking=speaking;applyMix();}
   padUpdate(&pad);u64 k=padGetButtonsDown(&pad);
   if(k&HidNpadButton_Plus)break;
-  if((seenTest||readTest)&&title&&!screen&&!menuVM.ready)k=HidNpadButton_A;
+  if((seenTest||readTest)&&title&&!screen&&(!menuVM.ready||realProbe))k=HidNpadButton_A;
   if(wasDirect&&k){
    // Restore a CPU snapshot only if input interrupts direct presentation.
    syncLayers();render(pages+cur%64,cur+1,state);
@@ -510,6 +514,13 @@ int main(void){
     if(k){menuVM.skip=1;if(k&HidNpadButton_A)k=0;}
    }
   }
+  if((seenTest=='K'||seenTest=='U')&&!title&&!screen&&reading==cur&&!cur){
+   int turns=seenTest=='K'?2:1;
+   if(!probeInput)k=HidNpadButton_Down;
+   else if(probeInput<=turns)k=HidNpadButton_Left;
+   else if(probeInput==turns+1)k=HidNpadButton_A;
+   probeInput++;
+  }
   int oldPage=cur,normalStep=0,fresh=0;
   int oldScreen=screen,oldTitle=title,oldChoice=choice,oldFocus=focus;
   int dy=!!(k&HidNpadButton_AnyDown)-!!(k&HidNpadButton_AnyUp);
@@ -519,6 +530,7 @@ int main(void){
    k=HidNpadButton_A;
   }
   int accept=!!(k&HidNpadButton_A),cancel=!!(k&HidNpadButton_B);
+  int requested=-1;
   int modal=screen||viewer||title||quick>=0;
   if(dy||dx)hot=1;
   saveCursor=formPos;
@@ -800,13 +812,14 @@ int main(void){
   }else if(!title&&state==1&&quick<0&&!hidden&&dy<0){
    screen=LOG;k=0;dirty=1;
   }else if(!title&&(quick>=0||dy||dx)){
-   static const int shortcuts[]={6,7,9,10,5,12,2,11,8};
+
    dirty=1;
    if(hidden){hidden=0;}
    else if(quick<0){quick=0;uiSound(0);}
    else if(cancel)quick=-1;
    else if(accept){
     int action=shortcuts[quick];quick=-1;focus=notice=0;
+    if(action<=1)requested=action;
     if(action==6){snapshot();systemVoice(15);screen=SAVE;}
     if(action==7){systemVoice(17);screen=LOAD;}
     if(action==5)screen=CONFIG;
@@ -819,7 +832,7 @@ int main(void){
      int num;Page loaded={0};
      if(loadWithLog(ROOT "save.bin",&loaded,&num,pages)){reading=-1;cur=high=0;pages[0]=loaded;state=resumePage(&loaded,num);}
     }
-   }else quick=(quick+dx+dy+9)%9;
+   }else quick=(quick+dx+dy+shortcutCount)%shortcutCount;
    k=0;
   }else if(!title&&hidden&&k){hidden=0;dirty=1;k=0;}
   else if(!title&&(k&HidNpadButton_Minus)){title=1;dirty=1;k=0;audioStopVoice();}
@@ -875,11 +888,25 @@ int main(void){
   if(testPress)held=HidNpadButton_A;
   int textDirty=0;
   if(seenTest&&!title&&!screen&&reading==cur&&state==1){
-   if(choiceProbe){if(!cur&&!autoRead&&!choiceTicks)k=HidNpadButton_ZR;}
+   if(realProbe){
+    int playing=audioReady&&Mix_Playing(0);
+    if(seenLog&&playing!=voiceState){fprintf(seenLog,"voice=%d page=%d time=%u\n",playing,cur,SDL_GetTicks());fflush(seenLog);}
+    voiceState=playing;
+    if(seenTest=='T'){if(!cur&&!autoRead)k=HidNpadButton_ZR;}
+    else if(seenTest=='H')held|=HidNpadButton_R;
+    else if(seenTest=='J')k=HidNpadButton_X;
+   }else if(choiceProbe){if(!cur&&!autoRead&&!choiceTicks)k=HidNpadButton_ZR;}
    else if(seenTest=='W'&&cur<2){if(finishedAt)k=HidNpadButton_A;}
    else if(seenTest=='A')k=HidNpadButton_X;
    else held|=HidNpadButton_R;
   }
+  if(requested>=0&&state==1&&cur==high&&reading==cur){
+   autoRead=requested==1;finishedAt=0;
+   skipToggle=requested==0&&maySkip(wasRead);
+   if(realProbe&&seenLog){fprintf(seenLog,"shortcut=%d auto=%d skip=%d\n",requested,autoRead,skipToggle);fflush(seenLog);}
+  }else if(skipToggle&&(title||screen||viewer||hidden||quick>=0||state<=0||cur!=high||
+           (!choosing&&(k||(held&HidNpadButton_R)))))skipToggle=0;
+  if(skipToggle&&!choosing&&!modal&&state==1)held|=HidNpadButton_R;
   if(!(held&HidNpadButton_R)&&!choosing)blockR=0;
   if(blockR)held&=~HidNpadButton_R;
   if(!testPress&&!timing&&!stageTest&&state==1&&!choosing&&cur==high&&
@@ -903,7 +930,7 @@ int main(void){
             autoReady(pendingVoice||(audioReady&&Mix_Playing(0)),tick<duration||fadeAt<fadeFrames)){
     k=HidNpadButton_A;
    }
-  }else if(modal||choosing||hidden||state!=1)autoRead=0;
+  }else if(requested<0&&(modal||choosing||hidden||state!=1))autoRead=0;
   if(k&(HidNpadButton_A|HidNpadButton_Y|HidNpadButton_X)||(held&HidNpadButton_R)){
    int isY=(k&HidNpadButton_Y)!=0,isX=(k&HidNpadButton_X)!=0;
    normalStep=!isY&&!isX&&!(held&HidNpadButton_R)&&!choosing&&!oldScreen&&!oldTitle;
@@ -916,6 +943,7 @@ int main(void){
     if(state==2){
      resumeAuto=autoRead&&settings.value[CFG_CONTAUTO];
      blockR=!settings.value[CFG_CONTSKIP];
+     if(blockR)skipToggle=0;
      autoRead=0;break;
     }
     if(state==1){fresh=normalStep;high=++cur;pages[cur%64]=next;}
@@ -984,7 +1012,12 @@ int main(void){
    if(stepForward)rememberFor(pages+oldPage%64,pages+cur%64);
    else memset(&sceneFx,0,sizeof sceneFx);
    duration=tick=0;
-   if(!title)cue(&pages[cur%64],fresh);
+   if(!title){
+    Page *dst=pages+cur%64;
+    int fast=(held&HidNpadButton_R)&&cur!=oldPage&&state==1&&
+             (cur<high||maySkip(seenLookup(pageKey(dst),0)));
+    cue(dst,fresh,fast);
+   }
    if(stepForward)planStage(pages+oldPage%64,pages+cur%64);
    else if(!title)tick=600;
   }
@@ -1019,8 +1052,11 @@ int main(void){
     while(letters<1024&&pages[cur%64].text[letters])letters++;
     activeKey=cur==high?pageKey(pages+cur%64):0;
     wasRead=seenLookup(activeKey,0);
+    if(!maySkip(wasRead))skipToggle=0;
     int skipping=!!(held&HidNpadButton_R)||!!(k&(HidNpadButton_X|HidNpadButton_Y));
     instant=cur<high||(wasRead&&settings.value[CFG_STILLREAD])||(skipping&&maySkip(wasRead));
+    if(realProbe&&pages[cur%64].voice[0])spoken++;
+    if(realProbe&&seenLog)fprintf(seenLog,"%s pc=%d first=%04x pcm=%s time=%u ",curScene,pc,pages[cur%64].text[0],pages[cur%64].voice,now);
     if(seenLog){fprintf(seenLog,"page=%d read=%d instant=%d auto=%d\n",cur,wasRead,instant,autoRead);fflush(seenLog);}
     if(readLog){fprintf(readLog,"page=%d count=%d start=%u auto=%d\n",cur,letters,now,autoRead);fflush(readLog);}
    }
@@ -1028,6 +1064,7 @@ int main(void){
    if(visible!=letterLimit){letterLimit=visible;textDirty=1;}
    if(visible==letters&&!finishedAt){
     finishedAt=now;
+    if(realProbe&&seenLog){fprintf(seenLog,"done=%d t=%u wait=%u\n",cur,now,autoWait(letters,settings.value[CFG_AUTO]));fflush(seenLog);}
     if(readLog){fprintf(readLog,"complete=%d elapsed=%u wait=%u\n",cur,now-textStart,autoWait(letters,settings.value[CFG_AUTO]));fflush(readLog);}
    }
   }else{
@@ -1205,7 +1242,13 @@ int main(void){
   if(seenDirty&&(!nextSeenSave||SDL_TICKS_PASSED(now,nextSeenSave)||state==2||title)){
    seenFlush();nextSeenSave=now+3000;
   }
-  if(seenLog&&(cur==2||(seenTest=='N'&&cur==1&&finishedAt&&SDL_GetTicks()-finishedAt>3500))&&state==1&&reading==cur){
+  if(realProbe&&seenLog&&state==1&&reading==cur&&
+     ((seenTest=='T'||seenTest=='U')?spoken>=3:!wasRead)&&++seenStep==2){
+    int ok=seenFlush();
+    fprintf(seenLog,"stop=%d read=%d visible=%d count=%u flush=%d\n",cur,wasRead,letterLimit,seenCount,ok);
+    fclose(seenLog);seenLog=NULL;
+  }
+  if(!realProbe&&seenLog&&(cur==2||(seenTest=='N'&&cur==1&&finishedAt&&SDL_GetTicks()-finishedAt>3500))&&state==1&&reading==cur){
    if(++seenStep==4){
     int ok=seenFlush();
     fprintf(seenLog,"stop=%d read=%d visible=%d count=%u flush=%d\n",cur,wasRead,letterLimit,seenCount,ok);

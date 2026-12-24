@@ -11,7 +11,7 @@ static void storyProbe(void){
     lookAhead(&page);predictCast(&page);SDL_Delay(1200);}
   }
   if(n!=goal)break;
-  warmCast(&page);U before=SDL_GetTicks();cue(&page,1);
+  warmCast(&page);U before=SDL_GetTicks();cue(&page,1,0);
   tick=10000;duration=0;
   int i=0;while(i<5&&!active[i])i++;
   if(i==5)continue;
