@@ -44,8 +44,9 @@ static void uiSound(int n){
 }
 enum {PLAY,CONFIG,SAVE,LOAD,LOG,EXTRA,MUSIC,CG,REPLAY,AFTER,GRAPH};
 static int hidden;
-static int screen,focus,sub,quick=-1,vol[3]={8,8,8},notice;
-static int eyesOn=1,lipsOn=1;
+static int screen,focus,sub,quick=-1,notice;
+#define eyesOn (settings.value[CFG_BLINK])
+#define lipsOn (settings.value[CFG_LIP])
 #include "fes_vm.h"
 #include "fes_draw.h"
 #include "fes_skin.h"
@@ -231,13 +232,18 @@ static void panel(Page *pages,int cur){
    configPart(key,0,"sys_config",106+i);
   }
   if(tab){
-   const int ypos[]={330,513,422};
-   for(int i=0;i<3;i++){
-    int y=ypos[i],v=vol[i];
-    layer("sys_config_gage",focus==i+1?1:0,52+v*23,y-11);
-    if(v==10)layer("sys_config_num01",1,307,y-10);
-    layer("sys_config_num01",v%10,320,y-10);
-    layer("sys_config_num01",0,333,y-10);
+   const int ypos[]={239,330,422,513,605};
+   for(int i=0;i<5;i++){
+    int y=ypos[i],v=settings.value[i],x=52,range=230;
+    Sprite *rail=sprite("sys_config_sound",150+i);
+    if(rail&&rail->t.data&&rail->t.w>24){
+     x=rail->xy[0];y=rail->xy[1]+rail->t.h/2;
+     range=rail->t.w-23;
+    }
+    layer("sys_config_gage",focus==i+1?1:0,x+(v*range+50)/100,y-11);
+    if(v==100)layer("sys_config_num01",1,307,y-10);
+    if(v>=10)layer("sys_config_num01",v/10%10,320,y-10);
+    layer("sys_config_num01",v%10,333,y-10);
     if(focus==i+1)text32(U">",190,y*15/16+6,16,0x227d17);
    }
   }else basicSettings();
@@ -281,16 +287,49 @@ static void panel(Page *pages,int cur){
  }else if(screen>=MUSIC&&screen<=AFTER)extraPanel();
 }
 
-static void options(int write){
- int values[6]={vol[0],vol[1],vol[2],large,eyesOn,lipsOn};
- FILE *f=fopen(ROOT "ui.cfg",write?"wb":"rb");if(!f)return;
- if(write)fwrite(values,sizeof values,1,f);
- else if(fread(values,sizeof(int),6,f)>=4){
-  eyesOn=!!values[4];lipsOn=!!values[5];
-  for(int i=0;i<3;i++)if((unsigned)values[i]<=10)vol[i]=values[i];
-  large=!!values[3];
-  SDL_AtomicSet(&gain,vol[0]*128/10);
-  if(audioReady){Mix_Volume(0,vol[1]*128/10);Mix_Volume(1,vol[2]*128/10);}
+static int ducking;
+static void applyMix(void){
+ int bg=settings.value[CFG_BGM],duck=settings.value[CFG_DUCK];
+ SDL_AtomicSet(&gain,configLevel(ducking&&duck<bg?CFG_DUCK:CFG_BGM));
+ if(audioReady){
+  Mix_Volume(0,configLevel(CFG_VOICE));Mix_Volume(1,configLevel(CFG_SE));Mix_Volume(2,configLevel(CFG_VOICE));
  }
- fclose(f);
+}
+static void options(int write){
+ if(!write)configDefaults();
+ FILE *f=fopen(ROOT "ui.cfg",write?"wb":"rb");
+ if(f){
+  if(write)configWrite(f,large);else configRead(f,&large);
+  fclose(f);
+ }
+ applyMix();
+}
+
+// Run sound callbacks in a private VM. Resolve slider locals from the page
+// instead of assuming a particular game's local variable numbers.
+static int soundForm(int values[5],int write){
+ FVM *parent=malloc(sizeof *parent);if(!parent)return 0;
+ *parent=fes;memset(&fes,0,sizeof fes);
+ int slots[5]={-1,-1,-1,-1,-1},ok=fSource(ROOT "config_sound.fes");
+ for(int i=0;ok&&i<fes.count;i++){
+  int index,local;char tail;
+  if(sscanf(fes.line[i],"vol[%d] pos \\%d %c",&index,&local,&tail)!=2||(U)index>=5)continue;
+  if((U)local>=1024||(slots[index]>=0&&slots[index]!=local))ok=0;
+  else slots[index]=local;
+ }
+ for(int i=0;i<5;i++){
+  if(slots[i]<0)ok=0;
+  for(int j=0;j<i;j++)if(slots[j]==slots[i])ok=0;
+ }
+ FState *s=&fes.live;s->current=s->right=s->childResult=-1;
+ memcpy(s->global,nums,sizeof nums);
+ if(ok)ok=fRun(s,"GETCONF",0)&&!s->exited&&!s->modified;
+ if(ok&&write){
+  for(int i=0;i<5;i++)s->local[slots[i]]=values[i];
+  ok=fRun(s,"SETCONF_VOL",0)&&!s->exited&&s->modified==31;
+  if(ok)fApplySettings(s);
+ }else if(ok){
+  for(int i=0;i<5;i++)values[i]=s->local[slots[i]];
+ }
+ fReset();fes=*parent;free(parent);return ok;
 }

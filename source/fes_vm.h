@@ -1,5 +1,6 @@
 #pragma once
 #include "fes_anim.h"
+#include "fes_config.h"
 // Bounded FES event VM. Global assignments are transactional until an event succeeds.
 typedef struct {int x,y,valid;} FAnchor;
 typedef struct {
@@ -9,6 +10,7 @@ typedef struct {
  int frame[2],id,x,y,pri,visible,enabled,button;
 } FObject;
 typedef struct {
+ FOptions pending;unsigned long long modified;
  int clock,end,childResult;
  int local[1024],global[1024],n,exitCode,exited,right,current;
  FObject obj[96];
@@ -225,6 +227,38 @@ static int fStrvar(FState *s,const char *line){
  s->writeset[at].id=dest;memmove(s->writeset[at].value,value,strlen(value)+1);
  return 1;
 }
+static int fSetting(FState *s,const char *line){
+ char cmd[16],first[64],second[64],index[64],tail;
+ int n=sscanf(line,"%15s %63s %63s %63s %c",cmd,first,second,index,&tail);
+ if(n!=3&&n!=4)return 0;
+ int m2=!strncmp(cmd,"m2_",3),get=!strcmp(cmd+(m2?3:0),"getconf");
+ const char *key=m2?first:second,*arg=m2?second:first;
+ const char *names[]={"vol_master","vol_bgm","vol_se","vol_voice","vol_play","eff_blink","eff_lip"};
+ int slot=-1,ok=1;
+ if(n==4&&!m2){
+  const char *q=index;int i=fCalc(s,&q,0,&ok);
+  if(!ok||*q)return 0;
+  if(!strcmp(key,"play")&&(U)i<32)slot=CFG_PLAY+i;
+  if(!strcmp(key,"sysplay")&&(U)i<3)slot=CFG_SYS+i;
+ }else if(n==3){
+  for(int i=m2?5:0;i<(m2?7:5);i++)if(!strcmp(key,names[i]))slot=i;
+ }
+ if(slot<0)return 0;
+ unsigned long long bit=1ULL<<slot;
+ if(get){
+  int dest;if(!fInt(s,arg,&dest)||(U)dest>=1024)return 0;
+  (m2?s->local:s->global)[dest]=(s->modified&bit?s->pending.value:settings.value)[slot];
+ }else{
+  int v=fCalc(s,&arg,0,&ok);if(!ok||*arg||!configValid(slot,v))return 0;
+  s->pending.value[slot]=v;s->modified|=bit;
+ }
+ return 1;
+}
+static int fApplySettings(FState *s){
+ if(!s->modified)return 0;
+ for(int i=0;i<CFG_TOTAL;i++)if(s->modified&(1ULL<<i))settings.value[i]=s->pending.value[i];
+ s->modified=0;return 1;
+}
 static int fCondition(FState *s,const char *src,int *ok){
  int result=fCalc(s,&src,0,ok);
  if(*src)*ok=0;
@@ -313,6 +347,10 @@ static int fRun(FState *s,const char *label,int depth){
   if(!active[level])continue;
   char obj[64]={0},op[64]={0},a[64]={0},b[64]={0};
   sscanf(l,"%63s %63s %63s %63s",obj,op,a,b);
+  if(!strcmp(obj,"getconf")||!strcmp(obj,"setconf")||!strcmp(obj,"m2_getconf")||!strcmp(obj,"m2_setconf")){
+   if(!fSetting(s,l))return 0;
+   continue;
+  }
   if(!strcmp(obj,"strvar")){if(!fStrvar(s,l))return 0;continue;}
   if(!strcmp(obj,"sysvoice")){
    int k;if(!fInt(s,op,&k)||(U)k>=1024)return 0;

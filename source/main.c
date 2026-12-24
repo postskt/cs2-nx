@@ -140,6 +140,28 @@ int main(void){
  int viewer=0;
  static Page pages[64];int cur=0,high=0,dirty=1;
  int state=initVM()?1:-1;
+ FILE *cfgProbe=fopen(ROOT "config.probe","rb");
+ if(cfgProbe){
+  int write=fgetc(cfgProbe)=='W';fclose(cfgProbe);
+  {
+   int values[5]={75,65,35,85,25};
+   int ok=soundForm(values,write);
+   if(write&&ok){
+    ok=fSetting(&fes.trial,"m2_setconf eff_blink 0")&&fSetting(&fes.trial,"m2_setconf eff_lip 1");
+    if(ok&&fApplySettings(&fes.trial))options(1);
+   }
+   screen=CONFIG;focus=2;panel(pages,0);panelShot("volume",write,0);screen=focus=0;
+   int normal=SDL_AtomicGet(&gain);ducking=1;applyMix();
+   int low=SDL_AtomicGet(&gain);ducking=0;applyMix();
+   FILE *log=fopen(ROOT "config.log","w");
+   if(log){
+    fprintf(log,"write=%d ok=%d volumes=%d,%d,%d,%d,%d blink=%d lip=%d gain=%d,%d voice=%d se=%d\n",
+      write,ok,values[0],values[1],values[2],values[3],values[4],eyesOn,lipsOn,normal,low,
+      audioReady?Mix_Volume(0,-1):-1,audioReady?Mix_Volume(1,-1):-1);
+    fclose(log);
+   }
+  }
+ }
  initNames();indexPortraits();readRigs();nx_profiles(ROOT "m2.index");startWarm();startPrefetch();if(compositor.enabled)dkQueueWaitIdle(video.queue);if(state>0){storyProbe();rigProbe();nativeProbe();profileProbe();idleProbe();actingProbe();castProbe();testPortraits();faceProbe();routeProbe();stageProbe();}
  FILE *qf=fopen(ROOT "save.bin","rb");quickExists=qf!=NULL;if(qf)fclose(qf);
  int title=state>0,clockFrame=0;
@@ -304,6 +326,8 @@ int main(void){
   U pageAt=timing?SDL_GetTicks():0,preparedAt=0;
   int wasDirect=compositor.direct;
   compositor.direct=compositor.allowDirect=0;
+  int speaking=audioReady&&Mix_Playing(0);
+  if(ducking!=speaking){ducking=speaking;applyMix();}
   padUpdate(&pad);u64 k=padGetButtonsDown(&pad);
   if(k&HidNpadButton_Plus)break;
   if(wasDirect&&k){
@@ -468,6 +492,7 @@ int main(void){
      int status=fFocus(formPos)?fInput(formPos,cancel,held,&code):0;
      if(status==2)layout.age=0;
      if(status!=1)continue;
+     if(!suspended&&fApplySettings(&fes.trial))options(1);
      if(fes.trial.soundEvent&&!(suspended&&code<0))
      {
       int playedKey=playSystemKey(fes.trial.soundEvent>0?fes.trial.soundKey:NULL);
@@ -531,15 +556,15 @@ int main(void){
     albumControl(k);
     if(albumPoll())dirty=1;
    }
-   int count=screen==CONFIG?4:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
+   int count=screen==CONFIG?6:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
    int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:dy;
    int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
    if(screen>=MUSIC&&screen<=AFTER&&!galleryView.data){
     int tab=!!(k&HidNpadButton_ZR)-!!(k&HidNpadButton_ZL);
     if(tab){extraSwitch(tab);delta=pg=dx=dy=accept=cancel=0;k=0;uiSound(0);}
     else if(screen==MUSIC&&pg){
-     int level=vol[0]+pg;vol[0]=level<0?0:level>10?10:level;
-     if(audioReady)SDL_AtomicSet(&gain,vol[0]*128/10);
+     int level=settings.value[CFG_BGM]+pg*10;
+     settings.value[CFG_BGM]=level<0?0:level>100?100:level;applyMix();
     }
    }
    int slots=screen==SAVE||screen==LOAD,overwrite=0;
@@ -608,17 +633,20 @@ int main(void){
     if(k&HidNpadButton_Y)lipsOn=!lipsOn;
     uiSound(1);
    }else if(cancel){
-    if(screen==CONFIG)options(1);
+    if(screen==CONFIG){
+     if(genericUI)soundForm(settings.value,1);
+     options(1);
+    }
     if(screen>=MUSIC){albumStop();screen=EXTRA;focus=sub;audioPlayBgm("bgm01");}
     else{screen=0;focus=notice=0;}
    }else if(screen==CONFIG&&(dx||accept)){
     if(!focus)large=!large;
     else{
-     int channel=focus-1;int v=vol[channel]+(dx?dx:1);vol[channel]=v<0?0:v>10?10:v;
-     if(audioReady){
-      if(!channel){SDL_AtomicSet(&gain,vol[0]*128/10);}
-      else Mix_Volume(channel-1,vol[channel]*128/10);
-     }
+     int channel=focus-1;int v=settings.value[channel]+(dx?dx:1)*5;
+     settings.value[channel]=v<0?0:v>100?100:v;
+     if(channel==CFG_DUCK&&v>settings.value[CFG_BGM])settings.value[CFG_BGM]=settings.value[channel];
+     if(channel==CFG_BGM&&v<settings.value[CFG_DUCK])settings.value[CFG_DUCK]=settings.value[channel];
+     applyMix();
     }
    }else if(accept){
     if(screen==EXTRA){

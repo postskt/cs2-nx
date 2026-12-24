@@ -1,8 +1,8 @@
-# CS2 NX · v0.14.2 Preview
+# CS2 NX · v0.15.0 Preview
 
 Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释器、明文 KIF 资源读取、HG-3 解码、图层合成、OGG 播放和按游戏隔离的存档。项目与原厂无关联。
 
-**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.14.2)** · 选择 CS2-NX-v0.14.2.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
+**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.15.0)** · 选择 CS2-NX-v0.15.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
 
 ## FES 兼容性报告
 
@@ -10,7 +10,15 @@ Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释�
 
 报告中的 commands 统计候选指令行，findings 统计疑点出现次数，affected_scripts 统计涉及的脚本数。files 下的 issues 列出从 1 开始的行号。review 表示通用事件执行器需要核对的命令，partial 表示部分处理或忽略，symbol 表示本文件未解析的名称，errors 记录读取失败。专用界面可能已实现相应功能。扫描不执行分支，不验证参数、素材或剧情可达性，不能据此计算游戏可玩率。
 
-FES 事件支持从本脚本 #MACRO 读取十进制整数定义。可通过 $名称 或 $(基址+偏移) 读写当前脚本使用的全局变量槽。变量名不自动绑定宿主设置或音量，未定义的名称不会猜测编号。
+FES 事件支持从本脚本 #MACRO 读取十进制整数定义。可通过 $名称 或 $(基址+偏移) 读写当前脚本使用的全局变量槽。自定义变量名不会自动绑定宿主设置，未定义的名称不会猜测编号。
+
+## 声音和角色设置
+
+配置页用上下键选择基本设置和五条音量滑杆，左右键以 5 个百分点调整，B 返回并保存。在基本设置按 X 切换眨眼、Y 切换口型。总音量会乘到 BGM、音效、角色语音和系统语音上。角色语音播放期间，BGM 取常规值和语音期间值中较低的一项。
+
+通用选择表单可通过 getconf / setconf 读写 vol_master、vol_bgm、vol_se、vol_voice、vol_play，通过 m2_getconf / m2_setconf 读写 eff_blink 和 eff_lip。原版配置页返回时，引擎从 config_sound.fes 的 vol[i] pos 解析五个局部变量，隔离运行 GETCONF 和 SETCONF_VOL。脚本缺失或不匹配时保留引擎控件值。ui.cfg 兼容旧版 4 项和 6 项配置，新增百分比精度扩展。
+
+play 和 sysplay 的索引开关目前只存取数值。独立角色音量、逐角色静音、字体和全部消息速度设置尚未接入。设置界面仍由引擎绘制。
 
 ## FES 字符串与动态资源
 
@@ -56,9 +64,9 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 - `fex sel` 可使用游戏目录下的 CP932 choices.txt，每行写表单名、整数返回值、显示文本，用空格分隔。缺少匹配表单会停止推进。请勿随意填写分支返回值。
 - 兼容旧目录时移走 active.txt，程序回退到 sdmc:/cs2-v4/。专用 UI 所需的布局、角色索引与原始素材不随本项目分发。
 
-## v0.14.2 使用说明
+## v0.15.0 使用说明
 
-0.14.2 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
+0.15.0 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
 
 运行时执行 START、CALL、NEXT、IF/ELSEIF/ELSE/ENDIF、EXIT、数值宏、局部和全局变量、间接坐标、优先级、按钮状态、FOCUS、UNFOCUS、PUSH_L/R、RELEASE_L/R 和部分 WAIT 点击分支。限制 8192 行、16 层调用、每个事件 4096 步。点击先在临时状态执行，成功返回后提交。未支持的控制流可在 fes.log 查看回退指令序号。
 
@@ -102,7 +110,7 @@ ZL/ZR 在四页间切换。CG 页 X/Y 换角色，L/R 翻页，方向键移动�
 
 ### FES 标题菜单
 
-0.14.2 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
+0.15.0 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
 
 当前仅支持五项主菜单与六项 Extra 的兼容布局，链接按钮不会打开外部网站。首次入场尝试解析 APPEND_NOTIC_NEXT 到 IN2 之间的分层动画。三张遮罩或必要图层缺失时使用 IN2。纯白遮罩按均匀淡入处理。尚未覆盖启动公告、菜单待机雪花旋转、补丁菜单和退出确认。底图按 1024×768 到 960×720 进行双线性采样，结果缓存供后续帧复用。
 

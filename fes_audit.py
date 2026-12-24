@@ -6,7 +6,7 @@ from fes import decode_source
 
 DATA = set("OBJECT DEFINE MACRO SUBCOMMAND PRELOAD KEYBLOCK".split())
 KNOWN = set("if elseif else endif assign wait exit next call endfes enable disp pri setid pos settbl scale move mrot mcrot mscale fade arc wipe".split())
-PARTIAL = set("getsize keypos strvar sysvoice load stop channel blend execfes keyskip baseimg draw lock play deletebgbutton".split())
+PARTIAL = set("getconf setconf m2_getconf m2_setconf getsize keypos strvar sysvoice load stop channel blend execfes keyskip baseimg draw lock play deletebgbutton".split())
 SYSTEM = {"_FRAME_", "_EXITCODE_", "_CLICK_L_", "_CLICK_R_"}
 LIMIT = 2097152
 

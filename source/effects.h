@@ -120,7 +120,7 @@ static int playSystemKey(const char *key){
  Mix_HaltChannel(2);
  if(clip)Mix_FreeChunk(clip);
  clip=next;if(!clip)return 0;
- Mix_Volume(2,vol[1]*128/10);return Mix_PlayChannel(2,clip,0)==2;
+ Mix_Volume(2,configLevel(CFG_VOICE));return Mix_PlayChannel(2,clip,0)==2;
 }
 static void systemVoice(int type){
  char key[48];snprintf(key,sizeof key,"a_system_%03d",type);

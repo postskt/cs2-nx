@@ -101,6 +101,7 @@ static int nativeForm(void){
   strcpy(b->key,o->file);b->code=formValues[i];b->id=o->frame[0];b->x=o->x;b->y=o->y;
  }
  memcpy(nums,fes.live.global,sizeof nums);fCommitStrings(&fes.live);
+ if(!galleryPlayback&&fApplySettings(&fes.live))options(1);
  formEpoch=SDL_GetTicks();fes.active=1;formCount=fes.num;return 1;
 }
 static void drawNativeForm(int sample){

@@ -105,9 +105,9 @@ static void extraVolume(FSkin *skin){
   int x=pos->xy[0],y=pos->xy[1],w=pos->t.w;
   const char *atlas=r&&*r->file?r->file:"ex_music_slider";
   Sprite *knob=sprite(atlas,0);
-  if(knob&&knob->t.data)layer(atlas,0,x+(w-knob->t.w)*vol[0]/10,y);
+  if(knob&&knob->t.data)layer(atlas,0,x+(w-knob->t.w)*settings.value[CFG_BGM]/100,y);
  }
- int level=vol[0]*10;
+ int level=settings.value[CFG_BGM];
  for(int i=0;i<3;i++){
   r=extraRow(skin,"num",i);
   pos=r&&*r->anchor?sprite(r->anchor,r->pos):sprite("ex_music",5501+i);
