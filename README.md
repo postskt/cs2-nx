@@ -1,8 +1,8 @@
-# CS2 NX · v0.3.1 Preview
+# CS2 NX · v0.4.0 Preview
 
 Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释器、明文 KIF 资源读取、HG-3 解码、图层合成、OGG 播放和按游戏隔离的存档。项目与原厂无关联。
 
-**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.3.1)** · 选择 CS2-NX-v0.3.1.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
+**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.4.0)** · 选择 CS2-NX-v0.4.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
 
 ## 先运行自制示例
 
@@ -36,13 +36,19 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 - `fex sel` 可使用游戏目录下的 CP932 choices.txt，每行写表单名、整数返回值、显示文本，用空格分隔。缺少匹配表单会停止推进。请勿随意填写分支返回值。
 - 兼容旧目录时移走 active.txt，程序回退到 sdmc:/cs2-v4/。专用 UI 所需的布局、角色索引与原始素材不随本项目分发。
 
-## v0.3.1 使用说明
+## v0.4.0 使用说明
 
-0.3.1 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
+0.4.0 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
 
 运行时执行 START、CALL、NEXT、IF/ELSE/ENDIF、EXIT、数值宏、局部和全局变量、间接坐标、优先级、按钮状态、FOCUS、UNFOCUS、PUSH_L 和部分 WAIT 点击分支。限制 8192 行、16 层调用、每个事件 4096 步。点击先在临时状态执行，成功返回后提交。未支持的控制流可在 fes.log 查看回退指令序号。
 
-仅覆盖特定声明格式的选择窗。等待、平面切换和淡入淡出按终态显示，未实现逐帧时间线。标题、设置等复杂界面尚未接管。导入工具输出 Skipped 仅表示未生成静态回退表，运行时仍会尝试读取已复制的 FES。
+仅覆盖特定声明格式的选择窗。等待、平面切换和淡入淡出按终态显示，未实现逐帧时间线。设置等复杂界面尚未接管。导入工具输出 Skipped 仅表示未生成静态回退表，运行时仍会尝试读取已复制的 FES。
+
+### FES 标题菜单
+
+0.4.0 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
+
+当前仅支持五项主菜单与六项 Extra 的兼容布局，链接按钮不会打开外部网站。没有实现首次启动完整 IN 演出、动态雪花旋转、补丁菜单和退出确认。底图按 1024×768 到 960×720 进行双线性采样，结果缓存供后续帧复用。
 
 ### FES 选择窗
 

@@ -141,6 +141,22 @@ int main(void){
  initNames();indexPortraits();readRigs();nx_profiles(ROOT "m2.index");startWarm();startPrefetch();if(compositor.enabled)dkQueueWaitIdle(video.queue);if(state>0){storyProbe();rigProbe();nativeProbe();profileProbe();idleProbe();actingProbe();castProbe();testPortraits();faceProbe();routeProbe();stageProbe();}
  FILE *qf=fopen(ROOT "save.bin","rb");quickExists=qf!=NULL;if(qf)fclose(qf);
  int title=state>0,clockFrame=0;
+ if(genericUI&&title)menuLoad();
+ int menuTest=-1;
+ FILE *menuProbe=fopen(ROOT "title.probe","rb");
+ if(menuProbe){
+  fclose(menuProbe);
+  if(menuVM.ready){
+   menuTest=0;
+   int at=menuVM.intro;
+   menuFrame(0,0,0,menuVM.fade/2);panelShot("title",0,0);
+   menuFrame(0,0,0,at+10);panelShot("title",1,0);
+   menuFrame(0,0,0,at+menuVM.end[0]);panelShot("title",2,0);
+   menuFrame(0,1,1,at+menuVM.end[0]);panelShot("title",3,0);
+   menuFrame(1,1,1,menuVM.end[1]);panelShot("title",4,0);
+  }
+  FILE *r=fopen(ROOT "title.log","w");if(r){fprintf(r,"ready=%d intro=%d main=%d extra=%d snow=%d bg=%s:%d\n",menuVM.ready,menuVM.intro,menuVM.end[0],menuVM.end[1],menuVM.snow,menuVM.back.file,menuVM.back.normal);fclose(r);}
+ }
  if(!title&&state>0)state=advance(pages);
  FILE *probe=fopen(ROOT "ui.probe","r");
  int capture=probe!=NULL,step=0;if(probe)fclose(probe);
@@ -249,6 +265,17 @@ int main(void){
    if(cur+1>=rangeEnd){fprintf(timing,"done\n");fclose(timing);timing=NULL;break;}
   }
   if(testPress)k=HidNpadButton_A;
+  if(menuTest>=0&&menuVM.group==(screen==EXTRA)&&menuVM.frame>=menuVM.end[screen==EXTRA]+(screen?0:menuVM.intro)){
+   static const u64 sequenceKeys[]={HidNpadButton_Down,HidNpadButton_Down,HidNpadButton_Down,HidNpadButton_A,HidNpadButton_B};
+   FILE *trace=fopen(ROOT "menu-events.log","a");
+   if(trace){fprintf(trace,"%d screen=%d choice=%d focus=%d tick=%d\n",menuTest,screen,choice,focus,menuVM.frame);fclose(trace);}
+   if(menuTest==5){
+    panelShot("live",menuTest,screen);menuTest=-1;
+   }else{
+    if(menuTest==4)panelShot("live",menuTest,screen);
+    k=sequenceKeys[menuTest++];
+   }
+  }
   if(panelTest){
    int action=(panelTest+1)/2;
    if(panelTest&1){
@@ -261,6 +288,13 @@ int main(void){
   }
   if(suspended)k&=HidNpadButton_A|HidNpadButton_B|HidNpadButton_Minus|HidNpadButton_X|HidNpadButton_Y;
   if(genericUI&&!title&&state!=2)k&=~(HidNpadButton_AnyUp|HidNpadButton_AnyDown|HidNpadButton_AnyLeft|HidNpadButton_AnyRight);
+  if(menuVM.ready&&title&&!viewer&&(!screen||screen==EXTRA)){
+   int g=screen==EXTRA;
+   if(menuVM.group!=g||menuVM.frame<menuVM.end[g]+(g?0:menuVM.intro)){
+    dirty=1;
+    if(k){menuVM.skip=1;if(k&HidNpadButton_A)k=0;}
+   }
+  }
   int oldPage=cur,normalStep=0,fresh=0;
   int oldScreen=screen,oldTitle=title,oldChoice=choice,oldFocus=focus;
   int dy=!!(k&HidNpadButton_AnyDown)-!!(k&HidNpadButton_AnyUp);
@@ -334,8 +368,8 @@ int main(void){
    else if(accept)playChart(focus);
    k=0;
   }else if(screen){
-   dirty=!!k;
-   int count=screen==CONFIG?4:screen==EXTRA?5:screen==MUSIC?20:screen==LOG?(cur-(high>63?high-63:0)+1):screen==SAVE||screen==LOAD?9:3;
+   dirty=!!k||(menuVM.ready&&screen==EXTRA&&dirty);
+   int count=screen==CONFIG?4:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==LOG?(cur-(high>63?high-63:0)+1):screen==SAVE||screen==LOAD?9:3;
    int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:screen==LOG?dy+4*dx:dy;
    int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
    if(pg&&(screen==SAVE||screen==LOAD)){slotPage=(slotPage+pg+10)%10;notice=0;}
@@ -382,7 +416,9 @@ int main(void){
    }else if(accept){
     if(screen==EXTRA){
      static const int modes[]={CG,REPLAY,MUSIC,EXTRA,AFTER};
-     if(focus!=3){systemVoice(7+focus);sub=focus;screen=modes[focus];focus=cgPage=gallerySlot=0;}
+     int action=menuVM.ready?menuVM.button[1][focus].action-5:focus;
+     if(action==5){screen=focus=0;}
+     else if(action!=3){systemVoice(7+action);sub=focus;screen=modes[action];focus=cgPage=gallerySlot=0;}
     }else if(screen==REPLAY||screen==AFTER){
      int n=galleryGroup(focus,cgPage,gallerySlot);
      if(beginCollectionScene(pages,galleryKey(screen==REPLAY?'R':'A',n))){
@@ -440,14 +476,20 @@ int main(void){
    k=0;
   }else if(!title&&hidden&&k){hidden=0;dirty=1;k=0;}
   else if(!title&&(k&HidNpadButton_Minus)){title=1;dirty=1;k=0;audioStopVoice();}
+  else if(title&&genericUI&&(k&HidNpadButton_X)&&menuVM.back.name[0]){
+   if(menuVM.ready)menuVM.ready=0;else menuLoad();
+   choice=hot=0;dirty=1;k=0;
+  }
   else if(title&&(k&HidNpadButton_X)){viewer=viewer?0:1;k=0;dirty=1;}
   else if(viewer){
    if(cancel){viewer=0;dirty=1;}
    else if(accept||dx){viewer=3-viewer;dirty=1;}
    k=0;
   }else if(title){
-   if(dy){choice=(choice+dy+(genericUI?4:5))%(genericUI?4:5);dirty=1;}
-   if(genericUI){
+   int simple=genericUI&&!menuVM.ready;
+   int count=simple?4:5;
+   if(dy){choice=(choice+dy+count)%count;dirty=1;}
+   if(simple){
 
     if(accept){
      if(choice==3)break;
@@ -465,13 +507,19 @@ int main(void){
     accept=0;
    }
    if(accept){
-    if(choice==4)break;
-    systemVoice(3+choice);
+    int action=menuVM.ready?menuVM.button[0][choice].action:choice;
+    if(action==4)break;
+    systemVoice(3+action);
     focus=notice=0;
-    if(choice==1)screen=LOAD;
-    if(choice==2)screen=CONFIG;
-    if(choice==3)screen=EXTRA;
-    if(!choice){title=0;if(!started)state=advance(pages);started=1;}
+    if(action==1)screen=LOAD;
+    if(action==2)screen=CONFIG;
+    if(action==3){screen=EXTRA;if(menuVM.ready)focus=1;}
+    if(!action){
+     title=0;
+     if(!started)state=advance(pages);
+     started=1;
+     if(state==2)state=openForm();
+    }
     dirty=1;
    }
    k=0;

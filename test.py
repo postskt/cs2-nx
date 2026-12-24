@@ -154,3 +154,25 @@ next WAIT
     exe=root/"fes.exe"
     subprocess.run(["gcc","-O2","fes_test.c","source/assets.c","-lz","-o",exe],check=True)
     subprocess.run([exe],cwd=root,check=True)
+
+# Generated menu with deliberately different assets, frame IDs and durations.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    exe=root/"title.exe"
+    subprocess.run(["gcc","-O2","title_test.c","source/assets.c","-lz","-lm","-o",exe],check=True)
+    data=["bg cover 7 pl[0] 0 2 255","#IN2","pl[0] fade 12 0 255","wait 12","bg disp 1"]
+    for group,actions in [("NORMAL",["GO_STORY","GO_LOAD","CONFIG","OMAKE","CHECK_QUIT"]),
+                          ("EX",["GO_EX_CG","GO_EX_SCENE","GO_EX_MUSIC",None,"GO_EX_AFTER","RET_EX"])]:
+        buttons=[f"{group}[{i}]" for i in range(len(actions))]
+        data.append("#OBJECT")
+        data.extend(f"{key} sample 71 72 73 74 100" for key in buttons)
+        data.append("#SETBTN_"+group)
+        for key in buttons:
+            data.extend([key+" pos @+15 0",key+" move 6 @-15 0",key+" fade 6 0 255","wait 3"])
+        data.append("#WAIT_"+group)
+        for key,action in zip(buttons,actions):
+            data.extend(["if (_CLICK_L_=="+key+")","next "+action if action else "opensite disabled","endif"])
+    (root/"title.fes").write_text("\n".join(data))
+    result=subprocess.check_output([exe],cwd=root,text=True)
+    assert "intro=12 frames=18,21 bg=cover:7" in result and "start=3 dx=-15 action=1" in result
+    print("Title tracks / timing / action dispatch OK")

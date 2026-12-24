@@ -184,8 +184,8 @@ static int fRun(FState *s,const char *label,int depth){
 static void fReset(void){
  free(fes.text);memset(&fes,0,sizeof fes);
 }
-static int fRead(const char *path,int nested){
- fReset();fes.nested=nested;
+static int fSource(const char *path){
+ fReset();
  U n=0;unsigned char *bytes=asset_bytes(path,&n);
  if(!bytes||!n||n>2097152){free(bytes);return 0;}
  char *raw=realloc(bytes,n+1);if(!raw){free(bytes);return 0;}
@@ -204,6 +204,11 @@ static int fRead(const char *path,int nested){
   if(fes.count==8192)return 0;
   fes.line[fes.count++]=l;
  }
+ return 1;
+}
+static int fRead(const char *path,int nested){
+ if(!fSource(path))return 0;
+ fes.nested=nested;
  FState *s=&fes.live;s->current=-1;
  memcpy(s->global,nums,sizeof nums);
  int mode=0;
