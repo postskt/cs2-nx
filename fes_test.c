@@ -4,6 +4,10 @@ extern unsigned char *asset_bytes(const char *,U *);
 #include <assert.h>
 #include "source/history.h"
 #include "source/fes_skin.h"
+static int measure(const char *key,int frame,int *w,int *h){
+ if(strcmp(key,"pic")||frame!=13)return 0;
+ *w=155;*h=65;return 1;
+}
 int main(int argc,char **argv){
  if(argc==1){
   History h;
@@ -79,6 +83,13 @@ int main(int argc,char **argv){
   assert(fClick(1,1,&result)&&result==99);
   assert(fes.live.local[8]==0);
   puts("FES indexed compound guards / press-release / right click OK");
+  fMeasure=measure;
+  assert(fLoad("./geometry.fes")&&fes.live.global[39]==155&&fes.live.global[41]==65);
+  FAnchor a=fes.live.obj[0].anchor;
+  assert(a.valid&&a.x==77&&a.y==32);
+  assert(!fGeometry(&fes.live,"btn getsize 39 1024",1,2,&a)&&fes.live.global[39]==155);
+  assert(!fGeometry(&fes.live,"btn keypos 1 155 64",155,65,&a)&&a.x==77);
+  puts("FES getsize / keypos / invalid slot / bounds OK");
   assert(fLoad("./strings.fes")&&!strcmp(fes.live.obj[0].file,"image"));
   assert(fClick(0,0,&result)&&result==2&&fes.trial.soundEvent==1);
   assert(!strcmp(fes.trial.soundKey,"clip_012")&&!strcmp(fes.trial.obj[0].file,"next_image"));

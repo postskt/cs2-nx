@@ -1,7 +1,9 @@
 #pragma once
 #include "fes_anim.h"
 // Bounded FES event VM. Global assignments are transactional until an event succeeds.
+typedef struct {int x,y,valid;} FAnchor;
 typedef struct {
+ FAnchor anchor;
  FAnim anim;
  char name[48],file[48];
  int frame[2],id,x,y,pri,visible,enabled,button;
@@ -263,6 +265,27 @@ static int fObject(FState *s,const char *name){
  for(int i=0;i<s->n;i++)if(!strcmp(s->obj[i].name,name))return i;
  return -1;
 }
+// Coordinates are local to the unscaled HG-3 frame, including keypos mode 1.
+
+static int (*fMeasure)(const char *,int,int *,int *);
+static int fGeometry(FState *s,const char *line,int w,int h,FAnchor *anchor){
+ char op[24],a[64],b[64],c[64],tail;
+ int n=sscanf(line,"%*s %23s %63s %63s %63s %c",op,a,b,c,&tail);
+ if(n<3||n>4||w<=0||h<=0)return 0;
+ if(!strcmp(op,"getsize")){
+  int x,y,z=-1;
+  if(!fInt(s,a,&x)||!fInt(s,b,&y)||(U)x>=1024||(U)y>=1024)return 0;
+  if(n==4&&(!fInt(s,c,&z)||(U)z>=1024))return 0;
+  s->global[x]=w;s->global[y]=h;
+  if(z>=0)s->global[z]=0; // Flat image; no depth information.
+  return 1;
+ }
+ if(n!=4||strcmp(op,"keypos")||strcmp(a,"1"))return 0;
+ int ok=1;const char *p=b,*q=c;
+ int x=fCalc(s,&p,0,&ok),y=fCalc(s,&q,0,&ok);
+ if(!ok||*p||*q||(U)x>=(U)w||(U)y>=(U)h)return 0;
+ *anchor=(FAnchor){x,y,1};return 1;
+}
 static int fRun(FState *s,const char *label,int depth){
  if(depth>16)return 0;
  int ip=fLabel(label),active[25]={1},taken[25]={0},otherwise[25]={0},level=0;
@@ -359,6 +382,12 @@ static int fRun(FState *s,const char *label,int depth){
    FObject *o=s->obj+j;
    if(j!=at&&(at>=0||strncmp(o->name,obj,strlen(obj))||o->name[strlen(obj)]!='['))continue;
    hit=1;
+   if(!strcmp(op,"getsize")||!strcmp(op,"keypos")){
+    int w,h;char key[48];
+    if(!fMeasure||!fKey(s,o->file,key)||!fMeasure(key,o->frame[o->id],&w,&h)||
+       !fGeometry(s,l,w,h,&o->anchor))return 0;
+    continue;
+   }
    if(fTrack(&o->anim,l,s->clock,&s->end))continue;
    int ax,ay;
    if(!strcmp(op,"scale")&&sscanf(l,"%*s scale %d%% %d%%",&ax,&ay)==2&&(unsigned)ax<=400&&(unsigned)ay<=400){

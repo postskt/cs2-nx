@@ -17,8 +17,8 @@ with tempfile.TemporaryDirectory() as tmp:
     d=prepare(root,"second",src,"intro.cst",["patch.int","scene.int"],None)
     data=json.loads((d/"fes-audit.json").read_text())
     assert data["scripts"]==1 and data["lines"]==2
-    assert data["findings"]=={"review:getsize":1,"symbol:g_MISSING":1}
-    assert data["files"]["forms.int/example.fes"]["issues"]["review:getsize"]==[7]
+    assert data["findings"]=={"partial:getsize":1,"symbol:g_MISSING":1}
+    assert data["files"]["forms.int/example.fes"]["issues"]["partial:getsize"]==[7]
     from fes_audit import audit
     (src/"bad.fes").write_bytes(b"FES")
     assert "bad.fes" in audit(src)["errors"]
@@ -201,6 +201,19 @@ if (\8==3)
 endif
 #part.PUSH_R
 exit 99
+""")
+    (root/"geometry.fes").write_text(r"""#MACRO
+g_X 39
+g_Y 41
+#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+btn pic 13 14 plane 1 1 1
+#START
+btn getsize g_X g_Y 43
+btn keypos 1 $g_X/2 $g_Y/2
+next WAIT
+#WAIT
+#btn.PUSH_L
+exit 1
 """)
     (root/"strings.fes").write_text(r"""#MACRO
 g_FILE 608

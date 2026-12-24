@@ -70,7 +70,12 @@ static int nativeChart(void){
  fReset();fes=*parent;free(parent);return ok;
 }
 static U formEpoch;
+static int formMeasure(const char *key,int frame,int *w,int *h){
+ Sprite *sp=sprite(key,frame);if(!sp||!sp->t.data)return 0;
+ *w=sp->t.w;*h=sp->t.h;return 1;
+}
 static int nativeForm(void){
+ fMeasure=formMeasure;
  char path[180];fReset();
  if(!genericUI||!pathFor(path,pendingForm,"fes")||!fLoad(path))return 0;
  static FState initial;initial=fes.live;

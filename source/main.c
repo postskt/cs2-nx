@@ -150,6 +150,15 @@ int main(void){
   fclose(menuProbe);
   if(menuVM.ready){
    menuTest=0;
+   FILE *anchors=fopen(ROOT "anchors.log","w");
+   if(anchors){
+    for(int g=0;g<2;g++)for(int i=0;i<menuVM.count[g];i++){
+     MenuTrack *t=menuVM.button[g]+i;
+     int x=160+(t->left+t->anchor.x)*15/16,y=(t->top+t->anchor.y)*15/16;
+     fprintf(anchors,"%s size=%dx%d script=%d center=%d,%d hit=%d expected=%d\n",t->name,t->w,t->h,t->anchor.valid,x,y,menuHit(g,x,y),i);
+    }
+    fclose(anchors);
+   }
    int at=menuVM.intro;
    if(introVM.total){
     int ticks[]={75,240,422,493,560,640};
@@ -371,6 +380,28 @@ int main(void){
   if(suspended&&(k&HidNpadButton_Minus)){title=1;screen=0;k=0;dirty=1;}
   if(suspended)k&=(state==2?(HidNpadButton_AnyUp|HidNpadButton_AnyDown|HidNpadButton_AnyLeft|HidNpadButton_AnyRight):0)|HidNpadButton_A|HidNpadButton_B|HidNpadButton_Minus|HidNpadButton_X|HidNpadButton_Y;
 
+  // A touch must start and end on the same settled menu item.
+  static int touchedMenu=-1,touchedGroup=-1,menuDown;
+  if(menuVM.ready&&title&&!viewer&&(!screen||screen==EXTRA)){
+   int group=screen==EXTRA;
+   HidTouchScreenState touch={0};
+   if(hidGetTouchScreenStates(&touch,1)>0){
+    int ready=menuVM.group==group&&menuVM.frame>=menuVM.end[group]+(group?0:menuVM.intro);
+    if(!ready||k||touch.count>1||group!=touchedGroup)touchedMenu=-1;
+    if(ready&&!k&&touch.count==1){
+     int hit=menuHit(group,touch.touches[0].x,touch.touches[0].y);
+     if(!menuDown){
+      touchedMenu=hit;touchedGroup=group;
+      if(hit>=0){if(group)focus=hit;else choice=hit;hot=dirty=1;uiSound(0);}
+     }else if(hit!=touchedMenu)touchedMenu=-1;
+    }
+    if(!touch.count){
+     if(touchedMenu>=0&&touchedMenu==(group?focus:choice))k=HidNpadButton_A;
+     touchedMenu=-1;
+    }
+    menuDown=touch.count!=0;
+   }
+  }else touchedMenu=-1;
   if(menuVM.ready&&title&&!viewer&&(!screen||screen==EXTRA)){
    int g=screen==EXTRA;
    if(menuVM.group!=g||menuVM.frame<menuVM.end[g]+(g?0:menuVM.intro)){

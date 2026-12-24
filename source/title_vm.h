@@ -2,6 +2,7 @@
 // Compile title tracks once. Keep the form VM free for subsequent selections.
 typedef struct {
  char file[48],name[48];
+ FAnchor anchor;int left,top,w,h;
  int normal,hover,start,fade,from,to,x,y,dx,dy,move,action;
 } MenuTrack;
 static struct {
@@ -68,6 +69,32 @@ static int menuGroup(int g){
  }
  return menuVM.count[g]==5+g;
 }
+static void menuGeometry(MenuTrack *t){
+ Sprite *sp=sprite(t->file,t->normal);if(!sp||!sp->t.data)return;
+ t->left=sp->xy[0]+t->x+t->dx;t->top=sp->xy[1]+t->y+t->dy;
+ t->w=sp->t.w;t->h=sp->t.h;
+ t->anchor=(FAnchor){t->w/2,t->h/2,0};
+ int measured=0;
+ for(int i=0;i<fes.count;i++){
+  const char *l=fes.line[i];size_t n=strlen(t->name);
+  if(strncmp(l,t->name,n)||!isspace((unsigned char)l[n]))continue;
+  const char *op=ws(l+n);
+  if(!strncmp(op,"getsize ",8))measured=fGeometry(&fes.live,l,t->w,t->h,&t->anchor);
+  if(measured&&!strncmp(op,"keypos ",7)&&fGeometry(&fes.live,l,t->w,t->h,&t->anchor))break;
+ }
+}
+static int menuHit(int group,int x,int y){
+ int best=-1;long long distance=0;
+ for(int i=0;i<menuVM.count[group];i++){
+  MenuTrack *t=menuVM.button[group]+i;
+  int left=160+t->left*15/16,top=t->top*15/16;
+  if(x<left||y<top||x>=160+(t->left+t->w)*15/16||y>=(t->top+t->h)*15/16)continue;
+  long long dx=x-160-(t->left+t->anchor.x)*15/16,dy=y-(t->top+t->anchor.y)*15/16;
+  long long d=dx*dx+dy*dy;
+  if(best<0||d<distance){best=i;distance=d;}
+ }
+ return best;
+}
 static int menuCompile(void){
  int start=fLabel("IN2");
  if(start<0||!menuGroup(0)||!menuGroup(1))return 0;
@@ -90,6 +117,7 @@ static int menuCompile(void){
  for(int g=0;g<2;g++)for(int i=0;i<menuVM.count[g];i++){
   MenuTrack *t=menuVM.button[g]+i;
   if(!menuSprite(t,t->normal)||!menuSprite(t,t->hover))return 0;
+  menuGeometry(t);
  }
  return menuSprite(&menuVM.back,menuVM.back.normal);
 }
