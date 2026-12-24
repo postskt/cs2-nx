@@ -190,6 +190,24 @@ endif
 #part.PUSH_R
 exit 99
 """)
+    (root/"compute.fes").write_text(r"""#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+part[0] ex_cgmode_thumbnail 1000 1000 pl 1 1 1
+part[1] ex_cgmode_thumbnail 1000 1000 pl 2 1 1
+#START
+\5 = 1
+next WAIT
+#WAIT
+#part.PUSH_L
+if (@==0)
+exit 1
+else
+call compute
+exit \8
+endif
+#compute
+\8 = (8 * \5 * 60 / 100)
+\8 += 3 + _FRAME_
+""")
     (root/"chart.fes").write_text("""#DEFINE
 BUTTON marks[2]
 #OBJECT FILE PL PRI DISP ENABLE ID.0

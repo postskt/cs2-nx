@@ -229,6 +229,7 @@ int main(void){
   if(report&&beginCollectionScene(pages,"qa_pick.cst")){
    int first=advance(pages),opened=first==2?openForm():-1;
    int options=formCount,second=-1,result=-1;
+   fprintf(report,"native=%d\n",fes.active);
    if(opened==2&&options>=2){
     answerForm(formValues[1]);second=advance(pages);result=nums[42];
    }

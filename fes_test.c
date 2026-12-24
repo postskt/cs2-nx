@@ -79,6 +79,14 @@ int main(int argc,char **argv){
   assert(fClick(1,1,&result)&&result==99);
   assert(fes.live.local[8]==0);
   puts("FES indexed compound guards / press-release / right click OK");
+  assert(fLoad("./compute.fes")&&fes.num==2);
+  fes.live.clock=12;
+  assert(fClick(1,0,&result)&&result==19&&fes.live.local[8]==0);
+  assert(fClick(0,0,&result)&&result==1);
+  assert(fAssign(&fes.live,"\\301=20")&&fAssign(&fes.live,"$7 = \\(300+\\5) - 2 * 3"));
+  assert(fes.live.global[7]==14&&!fAssign(&fes.live,"$7 /= 0")&&fes.live.global[7]==14);
+  assert(!fAssign(&fes.live,"$7 = \\(1023+\\5)")&&fes.live.global[7]==14);
+  puts("FES nested arithmetic / frame / indirect / rollback OK");
   assert(fRead("./chart.fes",1)&&fes.num==2);
   assert(fes.live.obj[0].frame[0]==121&&fes.live.obj[1].frame[1]==227);
   puts("FES VM / mounted archive / branches / event isolation / cycle OK");

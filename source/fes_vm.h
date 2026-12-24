@@ -61,27 +61,64 @@ static int fHandler(const char *name,const char *event,char *label){
  snprintf(label,72,"%.*s.%s",(int)(sub-name),name,event);
  return fLabel(label)>=0;
 }
+static int fOp(int a,char op,int b,int *out){
+ switch(op){
+ case '+':*out=(int)((U)a+(U)b);break;
+ case '-':*out=(int)((U)a-(U)b);break;
+ case '*':*out=(int)((U)a*(U)b);break;
+ case '/':if(!b)return 0;*out=(int)((long long)a/b);break;
+ case '%':if(!b)return 0;*out=(int)((long long)a%b);break;
+ default:return 0;
+ }
+ return 1;
+}
 static int fCalc(FState *s,const char **q,int level,int *ok){
  if(level>12){*ok=0;return 0;}
- U sum=0,term=1;
+ int sum=0,term=1;char add='+',mul='*';
  for(;;){
-  int value;
+  *q=ws(*q);
+  int neg=**q=='-',value;
+  if(neg||**q=='+')*q=ws(*q+1);
+  int var=**q=='$'?1:**q=='\\'?2:0;if(var)++*q;
   if(**q=='('){
    ++*q;value=fCalc(s,q,level+1,ok);
    if(!*ok||**q!=')'){*ok=0;return 0;}
    ++*q;
+  }else if(!var&&!strncmp(*q,"_FRAME_",7)){
+   value=s->clock;*q+=7;
   }else{
-   int var=**q=='$'?1:**q=='\\'?2:0;if(var)++*q;
    char *end;long v=strtol(*q,&end,10);
-   if(end==*q||(var&&(v<0||v>=1024))){*ok=0;return 0;}
-   value=var==2?s->local[v]:var?s->global[v]:(int)v;*q=end;
+   if(end==*q||v<0||v>2147483648LL){*ok=0;return 0;}
+   value=(int)v;*q=end;
   }
-  term*=value;
-  if(**q=='*'){++*q;continue;}
-  sum+=term;term=1;
-  if(**q!='+')return (int)sum;
-  ++*q;
+  if(var){
+   if((U)value>=1024){*ok=0;return 0;}
+   value=var==2?s->local[value]:s->global[value];
+  }
+  if(neg)value=(int)(0U-(U)value);
+  if(!fOp(term,mul,value,&term)){*ok=0;return 0;}
+  *q=ws(*q);
+  if(**q&&strchr("*/%",**q)){mul=*(*q)++;continue;}
+  fOp(sum,add,term,&sum);term=1;mul='*';
+  if(**q!='+'&&**q!='-')return sum;
+  add=*(*q)++;
  }
+}
+static int fAssign(FState *s,const char *line){
+ char *end;long k=strtol(line+1,&end,10);
+ if(end==line+1||k<0||k>=1024)return 0;
+ int *dest=(*line=='$'?s->global:s->local)+k;
+ const char *q=ws(end);char op=*q;
+ if(op&&strchr("+-*/%",op))q++;
+ if(*q!='=')return 0;
+ q=ws(q+1);int ok=1,value;
+ if(isalpha((unsigned char)*q)&&!strpbrk(q," \t")){
+  if(!fInt(s,q,&value))return 0;
+ }else{
+  value=fCalc(s,&q,0,&ok);if(!ok||*q)return 0;
+ }
+ if(op!='='&&!fOp(*dest,op,value,&value))return 0;
+ *dest=value;return 1;
 }
 static int fObject(FState *,const char *);
 static int fCondition(FState *s,const char *src,int *ok){
@@ -175,9 +212,8 @@ static int fRun(FState *s,const char *label,int depth){
   if(!strcmp(obj,"exit")){
    s->exited=1;return fInt(s,op,&s->exitCode)&&s->exitCode>=0;
   }
-  if((*obj=='$'||*obj=='\\')&&!strcmp(op,"=")){
-   char *end;long k=strtol(obj+1,&end,10);
-   if(fields!=3||*end||end==obj+1||k<0||k>=1024||!fInt(s,a,(*obj=='$'?s->global:s->local)+k))return 0;
+  if(*obj=='$'||*obj=='\\'){
+   if(!fAssign(s,l))return 0;
    continue;
   }
   if(!strcmp(obj,"wait")){
