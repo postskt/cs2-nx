@@ -68,16 +68,17 @@ static void drawNativeForm(int sample){
  }
  if(sample>=0)tick=sample;
  else if(layout.age<0)tick=1000000;
+ FState *state=fes.pressed?&fes.trial:&fes.live;
  int order[96],n=0;
- for(int i=0;i<fes.live.n;i++){
-  FObject *o=fes.live.obj+i;if(!o->visible)continue;
+ for(int i=0;i<state->n;i++){
+  FObject *o=state->obj+i;if(!o->visible)continue;
   int j=n++;
-  while(j&&fes.live.obj[order[j-1]].pri>o->pri){order[j]=order[j-1];j--;}
+  while(j&&state->obj[order[j-1]].pri>o->pri){order[j]=order[j-1];j--;}
   order[j]=i;
  }
- int moving=tick<fes.live.end;
+ int moving=tick<state->end;
  for(int i=0;i<n;i++){
-  FObject *o=fes.live.obj+order[i];
+  FObject *o=state->obj+order[i];
   animatedLayer(o->file,o->frame[o->id],o->x,o->y,&o->anim,tick);
  }
  if(sample<0)layout.age=moving?layout.age+1:-1;

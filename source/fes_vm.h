@@ -16,7 +16,7 @@ typedef struct {
  char *text,*line[8192];
  int count,active,steps,failed,index[16],num,focus,arc[5];
  FState live,trial;
- char child[48];int nested;
+ char child[48];int nested,pressed;
 } FVM;
 static FVM fes;
 static int fLabel(const char *name){
@@ -313,13 +313,31 @@ static int fFocus(int index){
  if(!fEvent(&fes.trial,index,"focus")||fes.trial.exited)return 0;
  fes.live=fes.trial;fes.focus=index;return 1;
 }
-static int fClick(int index,int right,int *code){
+static int fRelease(int index,int right,int *code){
+ if(!fes.trial.exited&&!fEvent(&fes.trial,index,right?"release_r":"release_l"))return 0;
+ if(!fes.trial.exited&&(!fRun(&fes.trial,"wait",0)||!fes.trial.exited))return 0;
+ *code=fes.trial.exitCode;return 1;
+}
+// 0 rejected, 1 dispatched, 2 captured until the matching button is up.
+static int fInput(int index,int right,int held,int *code){
+ if(fes.pressed){
+  if(index!=fes.pressed-1||right!=fes.trial.right)return 0;
+  if(held)return 2;
+  fes.pressed=0;
+  if(fes.live.clock>fes.trial.clock)fes.trial.clock=fes.live.clock;
+  return fRelease(index,right,code);
+ }
  fes.steps=0;fes.trial=fes.live;fes.trial.right=right;
  if((unsigned)index>=(unsigned)fes.num)return 0;
  fes.trial.current=fes.index[index];
  fes.child[0]=0;
  if(!fEvent(&fes.trial,index,right?"push_r":"push_l"))return 0;
- if(!fes.trial.exited&&!fEvent(&fes.trial,index,right?"release_r":"release_l"))return 0;
- if(!fes.trial.exited&&(!fRun(&fes.trial,"wait",0)||!fes.trial.exited))return 0;
- *code=fes.trial.exitCode;return 1;
+ char label[72];
+ if(held&&!fes.trial.exited&&fHandler(fes.trial.obj[fes.trial.current].name,right?"release_r":"release_l",label)){
+  fes.pressed=index+1;return 2;
+ }
+ return fRelease(index,right,code);
+}
+static int fClick(int index,int right,int *code){
+ return fInput(index,right,0,code)==1;
 }

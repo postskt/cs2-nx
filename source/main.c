@@ -316,12 +316,18 @@ int main(void){
     finishReveal();state=1;accept=1;k=HidNpadButton_A;dirty=1;
    }else drawReveal(elapsed);
   }else if(choosing){
+   int captured=fes.active&&fes.pressed;
+   if(captured){
+    cancel=fes.trial.right;
+    accept=!(padGetButtons(&pad)&(cancel?HidNpadButton_B:HidNpadButton_A));
+    dx=dy=k=0;
+   }
    if(genericUI&&(k&HidNpadButton_L)&&cur==high){
     saveCursor=formPos;
     if(saveState(ROOT "save.bin",pages+cur%64,-(cur+1)))quickExists=1;
    }
    if(dy||dx){formPos=(formPos+(dy?dy:dx)+formCount)%formCount;layout.age=0;formMoveSound();dirty=1;}
-   if(genericUI&&formCount){
+   if(!captured&&genericUI&&formCount){
     HidTouchScreenState touch={0};static int touched;
     if(hidGetTouchScreenStates(&touch,1)>0){
      if(touch.count&&!touched){
@@ -339,13 +345,21 @@ int main(void){
     }
    }
    char handler[72];
-   if(cancel&&fes.active&&fHandler(fes.live.obj[fes.index[formPos]].name,"push_r",handler))accept=1;
-   else if(cancel&&formIndex(layout.cancel)>=0){formPos=formIndex(layout.cancel);accept=1;}
+   if(!captured&&cancel&&fes.active&&
+      (fHandler(fes.live.obj[fes.index[formPos]].name,"push_r",handler)||
+       fHandler(fes.live.obj[fes.index[formPos]].name,"release_r",handler)))accept=1;
+   else if(!captured&&cancel&&formIndex(layout.cancel)>=0){formPos=formIndex(layout.cancel);accept=1;}
    k=0;
    if(accept){
-    int code=formValues[formPos];uiSound(cancel?2:1);dirty=1;
-    if(fes.active)fes.live.clock=(SDL_GetTicks()-formEpoch)*60ULL/1000;
-    if(fes.active&&(!fFocus(formPos)||!fClick(formPos,cancel,&code))){dirty=1;continue;}
+    int code=formValues[formPos];dirty=1;
+    if(!captured)uiSound(cancel?2:1);
+    if(fes.active){
+     fes.live.clock=(SDL_GetTicks()-formEpoch)*60ULL/1000;
+     int held=!!(padGetButtons(&pad)&(cancel?HidNpadButton_B:HidNpadButton_A));
+     int status=fFocus(formPos)?fInput(formPos,cancel,held,&code):0;
+     if(status==2)layout.age=0;
+     if(status!=1)continue;
+    }
     if(code<0){
      if(code==-4){
       if(readChart()||nativeChart())screen=GRAPH;else uiSound(2);
@@ -673,7 +687,15 @@ int main(void){
       for(int t=0;t<=60;t+=15){
        memset(pixels,0,sizeof pixels);drawNativeForm(t);panelShot("timeline",t,0);
       }
-      int code=-1,ok=fClick(formPos,1,&code);
+      int code=-1;
+      int press=fInput(formPos,0,1,&code);
+      if(press==2){
+       memset(pixels,0,sizeof pixels);drawNativeForm(60);panelShot("pressed",formPos,0);
+       int hold=fInput(formPos,0,1,&code);
+       int release=fInput(formPos,0,0,&code);
+       if(trace)fprintf(trace,"press=%d hold=%d release=%d exit=%d\n",press,hold,release,code);
+      }
+      int ok=fClick(formPos,1,&code);
       if(trace)fprintf(trace,"right exit=%d ok=%d\n",code,ok);
      }
      int original=formPos;

@@ -35,6 +35,10 @@ int main(int argc,char **argv){
   }
   assert(fLoad("./events.fes")&&fes.num==2);
   assert(fFocus(1)&&fClick(1,0,&result)&&result==71);
+  assert(fInput(0,0,1,&result)==2&&fes.trial.local[8]==1);
+  assert(fInput(0,0,1,&result)==2&&fes.live.local[8]==0);
+  assert(!fInput(1,0,0,&result)&&fes.pressed);
+  assert(fInput(0,0,0,&result)==1&&result==70&&!fes.pressed);
   assert(fClick(0,0,&result)&&result==70);
   assert(fClick(1,1,&result)&&result==99);
   assert(fes.live.local[8]==0);
