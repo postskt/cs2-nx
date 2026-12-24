@@ -1,8 +1,8 @@
-# CS2 NX · v0.5.0 Preview
+# CS2 NX · v0.6.0 Preview
 
 Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释器、明文 KIF 资源读取、HG-3 解码、图层合成、OGG 播放和按游戏隔离的存档。项目与原厂无关联。
 
-**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.5.0)** · 选择 CS2-NX-v0.5.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
+**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.6.0)** · 选择 CS2-NX-v0.6.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
 
 ## 先运行自制示例
 
@@ -36,17 +36,17 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 - `fex sel` 可使用游戏目录下的 CP932 choices.txt，每行写表单名、整数返回值、显示文本，用空格分隔。缺少匹配表单会停止推进。请勿随意填写分支返回值。
 - 兼容旧目录时移走 active.txt，程序回退到 sdmc:/cs2-v4/。专用 UI 所需的布局、角色索引与原始素材不随本项目分发。
 
-## v0.5.0 使用说明
+## v0.6.0 使用说明
 
-0.5.0 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
+0.6.0 需要更新 NRO。通用模式的 fex sel 优先从当前游戏目录或 mounts.txt 中的明文 KIF 读取同名 .fes。支持 CP932 文本与 FES 压缩流。可保留原 choices.txt 和 forms.txt 作为回退。现有用户可直接复制小写 .fes 到游戏目录。旧版专用 UI 继续使用原布局。
 
-运行时执行 START、CALL、NEXT、IF/ELSE/ENDIF、EXIT、数值宏、局部和全局变量、间接坐标、优先级、按钮状态、FOCUS、UNFOCUS、PUSH_L 和部分 WAIT 点击分支。限制 8192 行、16 层调用、每个事件 4096 步。点击先在临时状态执行，成功返回后提交。未支持的控制流可在 fes.log 查看回退指令序号。
+运行时执行 START、CALL、NEXT、IF/ELSEIF/ELSE/ENDIF、EXIT、数值宏、局部和全局变量、间接坐标、优先级、按钮状态、FOCUS、UNFOCUS、PUSH_L/R、RELEASE_L/R 和部分 WAIT 点击分支。限制 8192 行、16 层调用、每个事件 4096 步。点击先在临时状态执行，成功返回后提交。未支持的控制流可在 fes.log 查看回退指令序号。
 
-仅覆盖特定声明格式的选择窗。等待、平面切换和淡入淡出按终态显示，未实现逐帧时间线。设置等复杂界面尚未接管。导入工具输出 Skipped 仅表示未生成静态回退表，运行时仍会尝试读取已复制的 FES。
+仅覆盖特定声明格式的选择窗。支持将 @、局部变量和 _CLICK_L_、_CLICK_R_ 合并判断。一次确认按顺序执行按下、松开和 WAIT，遇到出口即停止。未模拟长按到实际松开的间隔。平面切换和显示开关仍按终态处理。设置等复杂界面尚未接管。导入工具输出 Skipped 仅表示未生成静态回退表，运行时仍会尝试读取已复制的 FES。
 
 ### FES 标题菜单
 
-0.5.0 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
+0.6.0 更新 NRO 后，通用模式会尝试从当前目录或明文 KIF 读取 title.fes。支持 IN2 快速入场、SETBTN_NORMAL 和 SETBTN_EX 两组按钮，按脚本解析底图、帧号、移动、透明度、等待和部分 WAIT 点击分支。需要完整的标题 HG-3 素材。缺少脚本或资源时回退到内置菜单。脚本菜单下按 X 可切换内置菜单，按 A 可跳过入场。设置、存读档和鉴赏页面仍需各自素材与配置。
 
 当前仅支持五项主菜单与六项 Extra 的兼容布局，链接按钮不会打开外部网站。首次入场尝试解析 APPEND_NOTIC_NEXT 到 IN2 之间的分层动画。三张遮罩或必要图层缺失时使用 IN2。纯白遮罩按均匀淡入处理。尚未覆盖启动公告、菜单待机雪花旋转、补丁菜单和退出确认。底图按 1024×768 到 960×720 进行双线性采样，结果缓存供后续帧复用。
 
@@ -101,4 +101,4 @@ python profile_tool.py ./sd demo --font ./local.ttf
 
 ### 动画与图像兼容
 
-标题和选择窗共享按 60 Hz 脚本时间采样的曲线，支持部分 fade、move、arc、mrot、mcrot、mscale 和 wipe 写法。每个属性仅保留一段轨迹，不能完整执行任意 FES 动画序列。HG-3 解码支持小图块补齐至 1024 字节，输出仍按实际尺寸裁切。
+标题和选择窗共享按 60 Hz 脚本时间采样的曲线，支持部分 fade、move、arc、mrot、mcrot、mscale 和 wipe 写法。同一对象可保留 8 个历史切换点和当前轨迹。wait 按已排程的最晚结束时间推进，wait N 按脚本时钟推进。弧线横纵轴独立采样。超出容量或未支持的写法可能回退或省略效果。HG-3 解码支持小图块补齐至 1024 字节，输出仍按实际尺寸裁切。

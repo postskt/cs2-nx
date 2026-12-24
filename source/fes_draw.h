@@ -1,5 +1,6 @@
 #pragma once
-static void animatedLayer(const char *file,int id,int x,int y,const FAnim *t,int tick){
+static void animatedLayer(const char *file,int id,int x,int y,const FAnim *track,int tick){
+ const FPose *t=fPose(track,tick);
  int alpha=lroundf(fSample(t->alpha,tick,255));
  if(alpha<=0)return;
  int angleTime=tick;
@@ -9,7 +10,8 @@ static void animatedLayer(const char *file,int id,int x,int y,const FAnim *t,int
  if(sx<.001f||sy<.001f)return;
  float arc=fSample(t->arc,tick,0)*.017453293f;
  x+=lroundf(fSample(t->x,tick,0)+(cosf(arc)-cosf(t->arc.b*.017453293f))*t->rx);
- y+=lroundf(fSample(t->y,tick,0)+(sinf(arc)-sinf(t->arc.b*.017453293f))*t->ry);
+ arc=fSample(t->arcY,tick,0)*.017453293f;
+ y+=lroundf(fSample(t->y,tick,0)+(sinf(arc)-sinf(t->arcY.b*.017453293f))*t->ry);
  int wipe=lroundf(fSample(t->wipe,tick,255));
  if(wipe<=0)return;
  if(!angle&&sx==1&&sy==1&&alpha==255&&wipe==255){layer(file,id,x,y);return;}

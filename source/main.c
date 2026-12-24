@@ -338,10 +338,13 @@ int main(void){
      touched=touch.count>0;
     }
    }
-   if(cancel&&formIndex(layout.cancel)>=0){formPos=formIndex(layout.cancel);accept=1;}
+   char handler[72];
+   if(cancel&&fes.active&&fHandler(fes.live.obj[fes.index[formPos]].name,"push_r",handler))accept=1;
+   else if(cancel&&formIndex(layout.cancel)>=0){formPos=formIndex(layout.cancel);accept=1;}
    k=0;
    if(accept){
     int code=formValues[formPos];uiSound(cancel?2:1);dirty=1;
+    if(fes.active)fes.live.clock=(SDL_GetTicks()-formEpoch)*60ULL/1000;
     if(fes.active&&(!fFocus(formPos)||!fClick(formPos,cancel,&code))){dirty=1;continue;}
     if(code<0){
      if(code==-4){
@@ -664,6 +667,15 @@ int main(void){
     panelShot("restored",0,0);
     if(fes.active){
      FILE *trace=fopen(ROOT "events.log","w");
+     FILE *timeline=fopen(ROOT "timeline.probe","rb");
+     if(timeline){
+      fclose(timeline);
+      for(int t=0;t<=60;t+=15){
+       memset(pixels,0,sizeof pixels);drawNativeForm(t);panelShot("timeline",t,0);
+      }
+      int code=-1,ok=fClick(formPos,1,&code);
+      if(trace)fprintf(trace,"right exit=%d ok=%d\n",code,ok);
+     }
      int original=formPos;
      for(int i=0;i<formCount;i++){
       formPos=i;layout.age=-1;drawForm();panelShot("event",i,0);

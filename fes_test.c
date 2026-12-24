@@ -6,13 +6,19 @@ int main(int argc,char **argv){
  if(argc==1){
   FAnim t={0};int end=0;
   assert(fTrack(&t,"obj fade 30 0 255",10,&end));
-  assert(fSample(t.alpha,0,255)==0&&fSample(t.alpha,25,255)==127.5f&&fSample(t.alpha,40,0)==255);
-  assert(fTrack(&t,"obj move 8 @-10 0",4,&end)&&fSample(t.x,8,0)==5);
-  assert(fTrack(&t,"obj arc 20 0 90 0 10",0,&end)&&fSample(t.arc,10,0)==45);
+  assert(fSample(t.pose.alpha,0,255)==0&&fSample(t.pose.alpha,25,255)==127.5f&&fSample(t.pose.alpha,40,0)==255);
+  assert(fTrack(&t,"obj move 8 @-10 0",4,&end)&&fSample(t.pose.x,8,0)==5);
+  assert(fTrack(&t,"obj arc 20 0 90 0 10",0,&end)&&fSample(t.pose.arcY,10,0)==45);
   assert(fTrack(&t,"obj wipe 60 testmask",5,&end)&&end==65);
-  assert(fTrack(&t,"obj mrot 60 0 0 150",0,&end)&&fSample(t.angle,30,0)==-75);
-  assert(fTrack(&t,"obj mscale 40 100% 100%",0,&end)&&fSample(t.sy,20,0)==.5f);
+  assert(fTrack(&t,"obj mrot 60 0 0 150",0,&end)&&fSample(t.pose.angle,30,0)==-75);
+  assert(fTrack(&t,"obj mscale 40 100% 100%",0,&end)&&fSample(t.pose.sy,20,0)==.5f);
   assert(!fTrack(&t,"obj fade -1 0 255",0,&end));
+  assert(fTrack(&t,"obj fade 10 255 0",40,&end));
+  assert(fTrack(&t,"obj fade 10 0 200",60,&end));
+  assert(fSample(fPose(&t,25)->alpha,25,0)==127.5f);
+  assert(fSample(fPose(&t,45)->alpha,45,0)==127.5f);
+  assert(fSample(fPose(&t,55)->alpha,55,1)==0);
+  assert(fSample(fPose(&t,65)->alpha,65,0)==100);
   puts("FES animation tracks OK");
   nums[44]=7;
   assert(fLoad("./sample.fes")&&fes.num==1);
@@ -27,6 +33,12 @@ int main(int argc,char **argv){
    assert(fClick(i,0,&result)&&result==-(i+1));
    assert(!fes.live.exited);
   }
+  assert(fLoad("./events.fes")&&fes.num==2);
+  assert(fFocus(1)&&fClick(1,0,&result)&&result==71);
+  assert(fClick(0,0,&result)&&result==70);
+  assert(fClick(1,1,&result)&&result==99);
+  assert(fes.live.local[8]==0);
+  puts("FES indexed compound guards / press-release / right click OK");
   assert(fRead("./chart.fes",1)&&fes.num==2);
   assert(fes.live.obj[0].frame[0]==121&&fes.live.obj[1].frame[1]==227);
   puts("FES VM / mounted archive / branches / event isolation / cycle OK");

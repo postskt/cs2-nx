@@ -141,6 +141,33 @@ next WAIT
 #item.PUSH_L
 """+ "".join(f"if (@=={i})\n{action}\nendif\n" for i,action in enumerate(
         ["call _SYS_SAVE_FORCE","call _SYS_LOAD_FORCE","call _SYS_SYSTEM_FORCE","execfes graph"])))
+    (root/"events.fes").write_text(r"""#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+part[0] a 0 1 pl 1 1 1
+part[1] a 0 1 pl 1 1 1
+#START
+\5 = 1
+next WAIT
+#WAIT
+if (_CLICK_L_==part[\5]&&\8==2)
+exit 71
+elseif (_CLICK_L_==part[0]||_CLICK_R_!=0)
+exit 70
+else
+\8 = 0
+endif
+#part.PUSH_L
+if (@!=\5)
+\8 = 1
+else if (@==1&&\5==1)
+\8 = 3
+endif
+#part.RELEASE_L
+if (\8==3)
+\8 = 2
+endif
+#part.PUSH_R
+exit 99
+""")
     (root/"chart.fes").write_text("""#DEFINE
 BUTTON marks[2]
 #OBJECT FILE PL PRI DISP ENABLE ID.0

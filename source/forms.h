@@ -30,7 +30,7 @@ static int nativeChart(void){
  }else ok=0;
  fReset();fes=*parent;free(parent);return ok;
 }
-static U formEpoch,focusEpoch;
+static U formEpoch;
 static int nativeForm(void){
  char path[180];fReset();
  if(!genericUI||!pathFor(path,pendingForm,"fes")||!fLoad(path))return 0;
@@ -57,14 +57,17 @@ static int nativeForm(void){
   strcpy(b->key,o->file);b->code=formValues[i];b->id=o->frame[0];b->x=o->x;b->y=o->y;
  }
  memcpy(nums,fes.live.global,sizeof nums);
- formEpoch=focusEpoch=SDL_GetTicks();fes.active=1;formCount=fes.num;return 1;
+ formEpoch=SDL_GetTicks();fes.active=1;formCount=fes.num;return 1;
 }
-static void drawNativeForm(void){
+static void drawNativeForm(int sample){
  U now=SDL_GetTicks();
- if(fes.focus!=formPos)focusEpoch=now;
- fFocus(formPos);
- int tick=(now-formEpoch)*60ULL/1000,age=(now-focusEpoch)*60ULL/1000;
- if(layout.age<0)age=tick=1000000;
+ int tick=(now-formEpoch)*60ULL/1000;
+ if(fes.focus!=formPos){
+  fes.live.clock=tick;
+  fFocus(formPos);
+ }
+ if(sample>=0)tick=sample;
+ else if(layout.age<0)tick=1000000;
  int order[96],n=0;
  for(int i=0;i<fes.live.n;i++){
   FObject *o=fes.live.obj+i;if(!o->visible)continue;
@@ -74,14 +77,10 @@ static void drawNativeForm(void){
  }
  int moving=tick<fes.live.end;
  for(int i=0;i<n;i++){
-  FObject *o=fes.live.obj+order[i];FAnim anim=o->anim;
-  if(anim.arc.len){
-   if(age<anim.arc.len)moving=1;
-   anim.arc.start=tick-age;
-  }else anim.rx=anim.ry=0;
-  animatedLayer(o->file,o->frame[o->id],o->x,o->y,&anim,tick);
+  FObject *o=fes.live.obj+order[i];
+  animatedLayer(o->file,o->frame[o->id],o->x,o->y,&o->anim,tick);
  }
- layout.age=moving?layout.age+1:-1;
+ if(sample<0)layout.age=moving?layout.age+1:-1;
 }
 static int readForm(void){
  formCount=formPos=0;
@@ -120,7 +119,7 @@ static int resumePage(const Page *page,int num){
 }
 static void drawForm(void){
  memset(pixels,0,sizeof pixels);
- if(fes.active){drawNativeForm();return;}
+ if(fes.active){drawNativeForm(-1);return;}
  if(drawLayout())return;
  layer("titlepe",2,0,0);
  int first=(formPos/6)*6;

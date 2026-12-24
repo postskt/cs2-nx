@@ -111,7 +111,7 @@ static int introCompile(void){
    if(last<0)return 0;
    FAnim *t=&introVM.obj[last].anim;
    if(!fTrack(t,line,tick,&finish))return 0;
-   Sprite *m=sprite(t->mask,0);if(!m||!m->t.data)return 0;
+   Sprite *m=sprite(t->pose.mask,0);if(!m||!m->t.data)return 0;
    wipes++;continue;
   }
   if(!strcmp(op,"disp")&&sscanf(line,"%*s disp %d",&v)==1&&v){
@@ -131,7 +131,7 @@ static int introCompile(void){
    if(strcmp(id,name)&&(strncmp(id,name,strlen(name))||id[strlen(name)]!='['))continue;
    if(!strcmp(op,"disp"))o->hide=tick+40;
    else if(!strcmp(op,"scale")){int x,y;if(sscanf(line,"%*s scale %d%% %d%%",&x,&y)==2&&(unsigned)x<=400&&(unsigned)y<=400){
-    o->anim.sx.a=x*.01f;o->anim.sy.a=y*.01f;
+    o->anim.pose.sx.a=x*.01f;o->anim.pose.sy.a=y*.01f;
    }}
    else fTrack(&o->anim,line,tick,&finish);
   }

@@ -83,20 +83,31 @@ static int fCalc(FState *s,const char **q,int level,int *ok){
   ++*q;
  }
 }
+static int fObject(FState *,const char *);
 static int fCondition(FState *s,const char *src,int *ok){
- if(!strncmp(src,"(@==",4)&&s->current>=0){
-  const char *p=strchr(s->obj[s->current].name,'[');int a,b;
-  if(!p||sscanf(p,"[%d]",&a)!=1||sscanf(src,"(@==%d)",&b)!=1){*ok=0;return 0;}
-  return a==b;
- }
- if(!strcmp(src,"(_CLICK_R_!=0)")||!strcmp(src,"(_CLICK_R_)"))return s->right;
- char clicked[48],extra;
- if(sscanf(src,"(_CLICK_L_==%47[^)]%c",clicked,&extra)==2&&extra==')')
-  return !s->right&&s->current>=0&&!strcmp(s->obj[s->current].name,clicked);
  char tmp[512];int n=0;
  while(*src){
   if(n>480){*ok=0;return 0;}
-  if(*src=='$'||*src=='\\'){
+  if(!strncmp(src,"_CLICK_L_",9)||!strncmp(src,"_CLICK_R_",9)){
+   int right=src[7]=='R',down=s->current>=0&&right==s->right;
+   src=ws(src+9);
+   if(!strncmp(src,"==",2)||!strncmp(src,"!=",2)){
+    const char *q=ws(src+2);
+    if(isalpha((unsigned char)*q)||*q=='_'){
+     char key[48];size_t len=strcspn(q," \t)&|");
+     if(len>=sizeof key){*ok=0;return 0;}
+     memcpy(key,q,len);key[len]=0;
+     int match=down&&fObject(s,key)==s->current;
+     tmp[n++]='0'+(*src=='!'?!match:match);src=q+len;continue;
+    }
+   }
+   tmp[n++]='0'+down;
+  }else if(*src=='@'){
+   const char *name=s->current<0?NULL:strchr(s->obj[s->current].name,'[');
+   int index;
+   if(!name||sscanf(name,"[%d]",&index)!=1){*ok=0;return 0;}
+   n+=snprintf(tmp+n,32,"%d",index);src++;
+  }else if(*src=='$'||*src=='\\'){
    int local=*src++=='\\';char *end;long i=strtol(src,&end,10);
    if(end==src||i<0||i>=1024){*ok=0;return 0;}
    n+=snprintf(tmp+n,32,"%d",local?s->local[i]:s->global[i]);src=end;
@@ -119,7 +130,7 @@ static int fObject(FState *s,const char *name){
 }
 static int fRun(FState *s,const char *label,int depth){
  if(depth>16)return 0;
- int ip=fLabel(label),active[25]={1},level=0;
+ int ip=fLabel(label),active[25]={1},taken[25]={0},otherwise[25]={0},level=0;
  if(ip<0)return 0;
  for(;ip<fes.count&&!s->exited;ip++){
   if(++fes.steps>4096)return 0;
@@ -128,11 +139,19 @@ static int fRun(FState *s,const char *label,int depth){
   if(!strncmp(l,"if ",3)){
    if(level>=24)return 0;
    int ok=1;active[level+1]=active[level]&&fCondition(s,l+3,&ok);level++;
+   taken[level]=active[level];otherwise[level]=0;
    if(!ok)return 0;
    continue;
   }
   if(!strcmp(l,"endif")){if(!level)return 0;level--;continue;}
-  if(!strcmp(l,"else")){if(!level)return 0;active[level]=active[level-1]&&!active[level];continue;}
+  if(!strcmp(l,"else")||!strncmp(l,"elseif ",7)||!strncmp(l,"else if ",8)){
+   if(!level||otherwise[level])return 0;
+   int ok=1;otherwise[level]=!l[4];
+   active[level]=active[level-1]&&!taken[level]&&
+    (otherwise[level]||fCondition(s,l+(l[4]==' '?8:7),&ok));
+   if(!ok)return 0;
+   taken[level]|=active[level];continue;
+  }
   if(!active[level])continue;
   char obj[64]={0},op[64]={0},a[64]={0},b[64]={0};
   int fields=sscanf(l,"%63s %63s %63s %63s",obj,op,a,b);
@@ -176,7 +195,7 @@ static int fRun(FState *s,const char *label,int depth){
    if(fTrack(&o->anim,l,s->clock,&s->end))continue;
    int ax,ay;
    if(!strcmp(op,"scale")&&sscanf(l,"%*s scale %d%% %d%%",&ax,&ay)==2&&(unsigned)ax<=400&&(unsigned)ay<=400){
-    o->anim.sx.a=ax*.01f;o->anim.sy.a=ay*.01f;continue;
+    o->anim.pose.sx.a=ax*.01f;o->anim.pose.sy.a=ay*.01f;continue;
    }
    int val;if(!fInt(s,a,&val))return 0;
    if(!strcmp(op,"settbl")&&(unsigned)val<2){
@@ -221,7 +240,7 @@ static int fSource(const char *path){
 static int fRead(const char *path,int nested){
  if(!fSource(path))return 0;
  fes.nested=nested;
- FState *s=&fes.live;s->current=-1;
+ FState *s=&fes.live;s->current=-1;s->right=-1;
  memcpy(s->global,nums,sizeof nums);
  int mode=0;
  for(int i=0;i<fes.count;i++){
@@ -258,10 +277,13 @@ static int fRead(const char *path,int nested){
    if(sscanf(l,"%47s %47s %47s %d %d",o->name,o->file,id,&o->visible,&o->pri)!=5||!fInt(s,id,o->frame))return 0;
   }else{
    if(sscanf(l,"%47s %47s %d %d %*s %d %d %d",o->name,o->file,o->frame,o->frame+1,&o->pri,&o->enabled,&o->visible)!=7)return 0;
-   char event[72];o->button=fHandler(o->name,"push_l",event);
+   char event[72];o->button=fHandler(o->name,"push_l",event)||fHandler(o->name,"release_l",event);
    if(!o->button){
-    char match[80];snprintf(match,sizeof match,"(_CLICK_L_==%s)",o->name);
-    for(int j=0;j<fes.count;j++)if(strstr(fes.line[j],match)){o->button=1;break;}
+    char match[80];snprintf(match,sizeof match,"_CLICK_L_==%s",o->name);
+    for(int j=0;j<fes.count;j++){
+     const char *hit=strstr(fes.line[j],match);
+     if(hit&&strchr(")&| \t",hit[strlen(match)])){o->button=1;break;}
+    }
    }
   }
  }
@@ -275,7 +297,7 @@ static int fRead(const char *path,int nested){
    fes.index[fes.num++]=i;
   }
  }
- s->clock=0;fes.focus=-1;return fes.num>0;
+ s->clock=0;s->right=-1;fes.focus=-1;return fes.num>0;
 }
 static int fLoad(const char *path){return fRead(path,0);}
 static int fEvent(FState *s,int index,const char *action){
@@ -286,7 +308,7 @@ static int fEvent(FState *s,int index,const char *action){
 static int fFocus(int index){
  if(index==fes.focus)return 1;
  fes.steps=0;fes.trial=fes.live;
- if(fes.focus>=0)fes.trial.obj[fes.index[fes.focus]].anim.arc=(FCurve){0};
+ for(int i=0;i<fes.trial.n;i++)fPrune(&fes.trial.obj[i].anim,fes.trial.clock);
  if(fes.focus>=0&&!fEvent(&fes.trial,fes.focus,"unfocus"))return 0;
  if(!fEvent(&fes.trial,index,"focus")||fes.trial.exited)return 0;
  fes.live=fes.trial;fes.focus=index;return 1;
@@ -296,7 +318,8 @@ static int fClick(int index,int right,int *code){
  if((unsigned)index>=(unsigned)fes.num)return 0;
  fes.trial.current=fes.index[index];
  fes.child[0]=0;
- if(!right&&!fEvent(&fes.trial,index,"push_l"))return 0;
+ if(!fEvent(&fes.trial,index,right?"push_r":"push_l"))return 0;
+ if(!fes.trial.exited&&!fEvent(&fes.trial,index,right?"release_r":"release_l"))return 0;
  if(!fes.trial.exited&&(!fRun(&fes.trial,"wait",0)||!fes.trial.exited))return 0;
  *code=fes.trial.exitCode;return 1;
 }
