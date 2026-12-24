@@ -3,8 +3,63 @@ static U formLabels[16][80];
 #include "form_layout.h"
 #include "reveal.h"
 #include "panel_probe.h"
+#include "fes_vm.h"
+static int nativeForm(void){
+ char path[180];fReset();
+ if(!genericUI||!pathFor(path,pendingForm,"fes")||!fLoad(path))return 0;
+ static FState initial;initial=fes.live;
+ int cancel=-999;
+ fClick(0,1,&cancel);
+ for(int i=0;i<fes.num;i++){
+  if(!fFocus(i)||!fClick(i,0,formValues+i))return 0;
+  for(int j=0;j<i;j++)if(formValues[i]==formValues[j])return 0;
+  FObject *btn=fes.live.obj+fes.index[i];
+  Sprite *hot=sprite(btn->file,btn->frame[btn->id]);if(!hot||!hot->t.data)return 0;
+ }
+ fes.live=initial;fes.focus=-1;
+ if(!fFocus(0))return 0;
+ for(int i=0;i<fes.live.n;i++){
+  FObject *o=fes.live.obj+i;if(!o->visible)continue;
+  Sprite *v=sprite(o->file,o->frame[o->id]);if(!v||!v->t.data)return 0;
+ }
+ memset(&layout,0,sizeof layout);memset(&reveal,0,sizeof reveal);
+ layout.cancel=cancel;strcpy(layout.sound,fes.live.cue);
+ for(int i=0;i<fes.num;i++){
+  FObject *o=fes.live.obj+fes.index[i];
+  FormPart *b=&layout.button[layout.buttons++];
+  strcpy(b->key,o->file);b->code=formValues[i];b->id=o->frame[0];b->x=o->x;b->y=o->y;
+ }
+ memcpy(nums,fes.live.global,sizeof nums);
+ fes.active=1;formCount=fes.num;return 1;
+}
+static void drawNativeForm(void){
+ fFocus(formPos);
+ int order[96],n=0;
+ for(int i=0;i<fes.live.n;i++){
+  FObject *o=fes.live.obj+i;if(!o->visible)continue;
+  int j=n++;
+  while(j&&fes.live.obj[order[j-1]].pri>o->pri){order[j]=order[j-1];j--;}
+  order[j]=i;
+ }
+ int moving=layout.age>=0&&layout.age<fes.arc[0];
+ for(int i=0;i<n;i++){
+  FObject *o=fes.live.obj+order[i];int x=o->x,y=o->y;
+  if(moving&&order[i]==fes.index[formPos]){
+   float a=(fes.arc[1]+(fes.arc[2]-(float)fes.arc[1])*layout.age/fes.arc[0])*0.017453293f;
+   x+=lroundf(fes.arc[3]*cosf(a));y+=lroundf(fes.arc[4]*sinf(a));
+  }
+  layer(o->file,o->frame[o->id],x,y);
+ }
+ layout.age=moving?layout.age+1:-1;
+}
 static int readForm(void){
  formCount=formPos=0;
+ if(nativeForm())return formCount;
+ if(fes.count){
+  FILE *log=fopen(ROOT "fes.log","a");
+  if(log){fprintf(log,"%s fallback at instruction %d\n",pendingForm,fes.failed+1);fclose(log);}
+ }
+ fReset();
  FILE *f=fopen(ROOT "choices.txt","rb");if(!f)return 0;
  char line[512];
  while(formCount<16&&fgets(line,sizeof line,f)){
@@ -34,6 +89,7 @@ static int resumePage(const Page *page,int num){
 }
 static void drawForm(void){
  memset(pixels,0,sizeof pixels);
+ if(fes.active){drawNativeForm();return;}
  if(drawLayout())return;
  layer("titlepe",2,0,0);
  int first=(formPos/6)*6;

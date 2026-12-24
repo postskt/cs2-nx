@@ -1,0 +1,28 @@
+#include "source/runtime.h"
+extern unsigned char *asset_bytes(const char *,U *);
+#include "source/fes_vm.h"
+#include <assert.h>
+int main(int argc,char **argv){
+ if(argc==1){
+  nums[44]=7;
+  assert(fLoad("./sample.fes")&&fes.num==1);
+  int result=-1;
+  assert(fFocus(0)&&fClick(0,0,&result)&&result==42);
+  assert(fes.trial.global[44]==42&&nums[44]==7);
+  assert(fClick(0,1,&result)&&result==0&&nums[44]==7);
+  assert(!fLoad("./cycle.fes"));
+  puts("FES VM / mounted archive / branches / event isolation / cycle OK");
+ }
+ for(int j=1;j<argc;j++){
+  for(int day=1;day<=13;day++){
+   nums[200]=2;nums[129]=day;nums[130]=day>8?3:1;nums[150]=8;nums[160]=9;nums[170]=8;
+   if(!fLoad(argv[j])){printf("failure %d %s\n",fes.count,fes.count?fes.line[fes.failed]:"");return 1;}
+   for(int i=0;i<fes.num;i++){
+    int code;
+    if(!fFocus(i)||!fClick(i,0,&code)){printf("event failed %s\n",fes.line[fes.failed]);return 1;}
+    if(day==1||day==12)printf("day %d %s %d\n",day,fes.live.obj[fes.index[i]].name,code);
+   }
+  }
+ }
+ fReset();
+}

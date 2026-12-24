@@ -27,7 +27,7 @@ def prepare(sd, name, src, entry, scripts, font):
     files = {}
     if src:
         for f in src.iterdir():
-            if not f.is_file() or not re.fullmatch(r"[\w-]+\.(int|hg3|ogg|png|lpb|mpg)", f.name, re.ASCII|re.I):
+            if not f.is_file() or not re.fullmatch(r"[\w-]+\.(int|hg3|ogg|png|lpb|mpg|fes)", f.name, re.ASCII|re.I):
                 continue
             key = f.name.lower()
             if key in files:

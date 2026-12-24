@@ -98,3 +98,38 @@ assert choices==["board 0 actor","if((#7>0)) board 8 special"]
 assert set(("if((#5==2)&&(#6>=1)) site 0 3","axis 0 3 20","axis 1 3 30",
             "shift 0 +12","pin 0 icons 3 4 8 0 180 4 0","store 0 9 0"))<=set(layout)
 print("FES / indirect axes / nested guards / optional button OK")
+
+import struct,zlib
+sample=r"""#OBJECT FILE ID.0 DISP PRI PL
+bg board 0 1 0 pl
+#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+go button 0 1 pl 10 0 1
+#START
+call CHECK
+next WAIT
+#CHECK
+if ($44==7)
+go enable 1
+else
+go enable 0
+endif
+#WAIT
+if (_CLICK_R_)
+exit 0
+endif
+if (_CLICK_L_==go)
+$44 = 42
+exit $44
+endif
+#go.FOCUS
+@ setid 1
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    data=b"FES"+bytes(13)+zlib.compress(sample.encode())
+    (root/"ui.int").write_bytes(struct.pack("<4sI64sII",b"KIF",1,b"sample.fes",80,len(data))+data)
+    (root/"mounts.txt").write_text("ui.int\n")
+    (root/"cycle.fes").write_text(sample.replace("call CHECK","call START"))
+    exe=root/"fes.exe"
+    subprocess.run(["gcc","-O2","fes_test.c","source/assets.c","-lz","-o",exe],check=True)
+    subprocess.run([exe],cwd=root,check=True)

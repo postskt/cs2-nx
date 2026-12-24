@@ -298,6 +298,11 @@ int main(void){
      else screen=code==-1?SAVE:code==-2?LOAD:CONFIG;
      focus=notice=0;
     }else{
+     if(fes.active){
+      if(!fFocus(formPos)||!fClick(formPos,cancel,&code)){dirty=1;continue;}
+      memcpy(nums,fes.trial.global,sizeof nums);
+      fReset();
+     }
      for(int j=0;j<layout.writes;j++){
       int *r=layout.store[j];if(r[0]==code)nums[r[1]]=r[2];
      }
@@ -580,6 +585,17 @@ int main(void){
    if(resumeCapture){
     resumeCapture=0;
     panelShot("restored",0,0);
+    if(fes.active){
+     FILE *trace=fopen(ROOT "events.log","w");
+     int original=formPos;
+     for(int i=0;i<formCount;i++){
+      formPos=i;layout.age=-1;drawForm();panelShot("event",i,0);
+      int result=-1;int ok=fClick(i,0,&result);
+      if(trace)fprintf(trace,"FES %s focus=%d exit=%d ok=%d\n",pendingForm,i,result,ok);
+     }
+     if(trace)fclose(trace);
+     formPos=original;layout.age=0;drawForm();
+    }
     FILE *out=fopen(ROOT "restored.log","w");
     if(out){fprintf(out,"%s %s %u var=%d options=%d visits=%d target=%d\n",curScene,pendingForm,pc,pendingVar,formCount,nums[129],nums[130]);fclose(out);}
    }
@@ -773,7 +789,7 @@ int main(void){
    sceneFx.start=stepForwardFrame?actingStart:SDL_GetTicks();
   }
  }
- galleryFlush();nx_drop_pending();nx_warm_stop();stopWarm();stopPrefetch();releaseReveal();audioQuit();
+ fReset();galleryFlush();nx_drop_pending();nx_warm_stop();stopWarm();stopPrefetch();releaseReveal();audioQuit();
  FT_Done_Face(face);FT_Done_FreeType(lib);if(systemFont.address)plExit();
  if(gpu)videoClose();else framebufferClose(&fb);return 0;
 }
