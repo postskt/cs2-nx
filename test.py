@@ -53,3 +53,48 @@ assert choices==["test 1 item[0]","test 0 item[1]"]
 assert "cancel 0" in layout and "store 1 101 1" in layout
 assert "button 0 art 11 21 0 0 0 24 32" in layout
 print("FES / click / cancel / variable / layout OK")
+
+indexed=r"""#MACRO
+HOME 3
+#DEFINE
+IMAGE backdrop
+BUTTON actor
+BUTTON special
+#OBJECT FILE ID.0 DISP PRI PL
+backdrop board 7 1 0 pl
+#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+actor icons 3 4 pl 10 0 1
+special icons 7 8 pl 20 0 0
+#START
+call POSITIONS
+call SHOW
+#POSITIONS
+\43 = 20
+\83 = 30
+if ($5==2)
+if ($6>=1)
+\0 = HOME
+endif
+endif
+actor pos \(\0+40)+12 \(\0+80)
+#SHOW
+actor enable 1
+if ($7>0)
+special enable 1
+endif
+#actor.FOCUS
+actor arc 8 0 180 4 0
+#actor.PUSH_L
+next OK
+#special.PUSH_L
+next BONUS
+#OK
+$9 = 0
+exit 0
+#BONUS
+exit 8"""
+choices,layout=compile_form("board",indexed)
+assert choices==["board 0 actor","if((#7>0)) board 8 special"]
+assert set(("if((#5==2)&&(#6>=1)) site 0 3","axis 0 3 20","axis 1 3 30",
+            "shift 0 +12","pin 0 icons 3 4 8 0 180 4 0","store 0 9 0"))<=set(layout)
+print("FES / indirect axes / nested guards / optional button OK")

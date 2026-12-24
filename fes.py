@@ -11,6 +11,125 @@ def read_source(path):
             raise ValueError("Truncated or oversized FES")
     return b.decode("cp932")
 
+def guarded(lines):
+    """Lower nested numeric FES tests to the VM's guarded profile rows."""
+    stack=[]
+    for line in lines:
+        if line.startswith("if "):
+            expr=line[3:].strip()
+            if not re.fullmatch(r"\([\d$()&|=!<> +\-]+\)",expr) or len(stack)>=10:
+                raise ValueError("Unsupported layout condition")
+            stack.append(expr.replace("$","#"))
+        elif line=="endif":
+            if not stack:
+                raise ValueError("Unexpected endif")
+            stack.pop()
+        elif line=="else":
+            raise ValueError("Unsupported layout else")
+        else:
+            prefix="if("+"&&".join(stack)+") " if stack else ""
+            if len(prefix)>150:
+                raise ValueError("Condition too long")
+            yield prefix,line
+    if stack:
+        raise ValueError("Unclosed layout condition")
+
+def indexed_layout(name,sections,images,buttons):
+    r"""Handle arrays addressed as \(local+XBASE), \(local+YBASE)."""
+    pos=re.compile(r"(\w+) pos \\\(\\(\d+)\+(\d+)\)([+-]\d+)? \\\(\\\2\+(\d+)\)")
+    calls=[x.split()[1].lower() for x in sections.get("start",[]) if re.fullmatch(r"call \w+",x)]
+    candidates=[sections[k] for k in calls if k in sections and any(pos.fullmatch(x) for x in sections[k])]
+    if not candidates:
+        return None
+    if len(candidates)!=1:
+        raise ValueError("Multiple coordinate tables")
+    rows=list(guarded(candidates[0]))
+    pins={}
+    offsets=set()
+    for _,line in rows:
+        m=pos.fullmatch(line)
+        if m:
+            pins[m[1]]=int(m[2])
+            offsets.add((int(m[3]),int(m[5])))
+    if len(offsets)!=1 or sorted(pins.values())!=list(range(len(pins))) or len(pins)>16:
+        raise ValueError("Unsupported pin slots")
+    bases=offsets.pop()
+    macros={x.split()[0]:int(x.split()[1]) for x in sections.get("macro",[]) if re.fullmatch(r"\w+ \d+",x)}
+    objects={}
+    for key,lines in sections.items():
+        if key.startswith("object file id.0"):
+            for line in lines:
+                v=line.split()
+                if len(v)>=4 and re.fullmatch(r"[\w-]{1,47}",v[1],re.ASCII):
+                    objects[v[0]]=v
+    bg,=[v for k,v in objects.items() if k in images and "[" not in k]
+    layout=[f"[{name}]",f"base {bg[1]} {int(bg[2])}"]
+    choices=[]
+    enabled={}
+    for call in calls:
+        body=sections[call]
+        if any(" enable 1" in l for l in body):
+            for guard,line in guarded(body):
+                if line.endswith(" enable 1"):
+                    enabled[line.split()[0]]=guard
+    for guard,line in rows:
+        assign=re.fullmatch(r"\\(\d+) = (\w+)",line)
+        if assign:
+            slot=int(assign[1])
+            val=int(assign[2]) if assign[2].isdigit() else macros[assign[2]]
+            if slot<len(pins) and 0<=val<32:
+                layout.append(guard+f"site {slot} {val}")
+            else:
+                axis,=[i for i,b in enumerate(bases) if b<=slot<b+32]
+                layout.append(guard+f"axis {axis} {slot-bases[axis]} {val}")
+        elif (m:=pos.fullmatch(line)):
+            if m[4]:
+                layout.append(guard+f"shift {pins[m[1]]} {m[4]}")
+        elif " pri " in line:
+            layout.append(guard+f"front {pins[line.split()[0]]}")
+        elif not line.endswith(" lock 1"):
+            raise ValueError("Unknown position operation")
+    sounds={v[0]:v[1].lower() for line in sections.get("object file channel stype",[])
+            if len(v:=line.split())>=2 and re.fullmatch(r"[a-zA-Z0-9_-]{1,47}",v[1])}
+    tag_arrays=set()
+    for obj,v in objects.items():
+        if obj not in buttons or "[" in obj:
+            continue
+        push=sections[obj.lower()+".push_l"]
+        target,=[l.split()[1].lower() for l in push if l.startswith("next ")]
+        body=sections[target]
+        result,=[int(l.split()[1]) for l in body if re.fullmatch(r"exit \d+",l)]
+        if result>65535 or obj not in enabled:
+            raise ValueError("Unresolved event")
+        choices.append(enabled[obj]+f"{name} {result} {obj}")
+        for l in body:
+            if (m:=re.fullmatch(r"\$(\d{1,3}) = (-?\d+)",l)):
+                layout.append(f"store {result} {m[1]} {m[2]}")
+        kind="pin" if obj in pins else "button"
+        record=f"{kind} {result} {v[1]} {int(v[2])} {int(v[3])}"
+        if obj in pins:
+            if result!=pins[obj]:
+                raise ValueError("Pin code mismatch")
+            for l in sections.get(obj.lower()+".focus",[]):
+                if l.endswith(" play 1") and l.split()[0] in sounds:
+                    cue="sound "+sounds[l.split()[0]]
+                    if cue not in layout:
+                        layout.append(cue)
+                if l.startswith(obj+" arc "):
+                    args=list(map(int,l.split()[2:]))
+                    if len(args)!=5:
+                        raise ValueError("Bad arc")
+                    record+=" "+" ".join(map(str,args))
+                if (m:=re.fullmatch(r"(\w+)\[\\\d+\] setid 1",l)):
+                    tag_arrays.add(m[1])
+        layout.append(record)
+    for obj,v in objects.items():
+        if (m:=re.fullmatch(r"(\w+)\[(\d+)\]",obj)) and m[1] in tag_arrays:
+            layout.append(f"tag {int(m[2])} {v[1]} {int(v[2])} {int(v[3])}")
+    if not len(pins)<=len(choices)<=16:
+        raise ValueError("Missing pin events")
+    return choices,layout
+
 def compile_form(name,source):
     if not re.fullmatch(r"[\w-]{1,60}",name,re.ASCII):
         raise ValueError("Invalid form name")
@@ -35,6 +154,9 @@ def compile_form(name,source):
         if m[3] and int(m[3])>256:
             raise ValueError("Too many objects")
         keys.update([m[2]] if not m[3] else [f"{m[2]}[{i}]" for i in range(int(m[3]))])
+    indexed=indexed_layout(name,sections,images,buttons)
+    if indexed:
+        return indexed
     parts={}
     for key,lines in sections.items():
         if not key.startswith("object file id.0"):

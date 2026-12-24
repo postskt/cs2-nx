@@ -1,8 +1,8 @@
-# CS2 NX · v0.2.0 Preview
+# CS2 NX · v0.2.1 Preview
 
 Nintendo Switch 上的实验性 CatSystem2 兼容运行时。包含 CST 解释器、明文 KIF 资源读取、HG-3 解码、图层合成、OGG 播放和按游戏隔离的存档。项目与原厂无关联。
 
-**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.2.0)** · 选择 CS2-NX-v0.2.0.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
+**[下载预览版](https://github.com/postskt/cs2-nx/releases/tag/v0.2.1)** · 选择 CS2-NX-v0.2.1.zip，GitHub 自动生成的 Source code 不含 NRO 或字体。
 
 ## 先运行自制示例
 
@@ -36,13 +36,15 @@ python profile_tool.py D:/ other --source C:/games/other --entry intro.cst --scr
 - `fex sel` 可使用游戏目录下的 CP932 choices.txt，每行写表单名、整数返回值、显示文本，用空格分隔。缺少匹配表单会停止推进。请勿随意填写分支返回值。
 - 兼容旧目录时移走 active.txt，程序回退到 sdmc:/cs2-v4/。专用 UI 所需的布局、角色索引与原始素材不随本项目分发。
 
-## v0.2.0 使用说明
+## v0.2.1 使用说明
+
+本次为电脑端导入器更新，NRO 继续使用 0.2.0。已有用户请用新的 ID 导入，再备份并替换原目录中的 choices.txt 和 forms.txt。手工配置请逐项合并。
 
 ### FES 选择窗
 
-将解出的 .fes 放在 --source 指定的目录顶层。导入器将静态表单编译为 choices.txt 和 forms.txt，运行时由 fex sel 调用。支持 CP932 文本或 16 字节头后接 zlib 的 FES、单底图、普通和焦点帧、按钮位置、左键分支、PUSH_L、右键取消、常量变量写入和整数退出码。方向键移动，A 确认，B 取消。通用模式另有实验性触摸命中。HG-3 图像须另行提供。
+将解出的 .fes 放在 --source 指定的目录顶层。导入器将静态表单和部分索引式地图编译为 choices.txt 和 forms.txt，运行时由 fex sel 调用。支持 CP932 文本或 16 字节头后接 zlib 的 FES、单底图、普通和焦点帧、按钮位置、左键分支、PUSH_L、右键取消、常量变量写入和整数退出码。方向键移动，A 确认，B 取消。通用模式另有实验性触摸命中。HG-3 图像须另行提供。
 
-只支持声明式子集。脚本等待和装饰性动画不按原时间线执行。遇到动态表达式、任意子程序或复杂流程会提示 Skipped。实测一组 31 份前端脚本仅有 1 份确认窗能自动编译。复杂地图、标题和设置仍需专用配置。手工编写布局前请先备份。
+只支持声明式子集。脚本等待和装饰性动画不按原时间线执行。遇到动态表达式、任意子程序或复杂流程会提示 Skipped。实测一组 31 份前端脚本可自动编译 1 份确认窗和 1 份地图。地图支持宏、嵌套数值条件、间接坐标、重叠偏移、前景优先级、可选按钮、焦点动作与音效。系统按钮数组、首次解锁动画、标题和设置仍需专用配置。手工编写布局前请先备份。
 
 ### OP 和 ED
 
