@@ -1,4 +1,5 @@
 #include "source/runtime.h"
+#include "source/read_history.h"
 extern unsigned char *asset_bytes(const char *,U *);
 #include "source/fes_vm.h"
 #include <assert.h>
@@ -10,6 +11,21 @@ static int measure(const char *key,int frame,int *w,int *h){
 }
 int main(int argc,char **argv){
  if(argc==1){
+  static Page line;
+  strcpy(curScene,"test");pc=10;line.text[0]='A';
+  uint64_t id=pageKey(&line);
+  seenLoad();assert(!seenLookup(id,1)&&seenLookup(id,1)&&seenCount==1&&seenFlush());
+  line.text[0]='B';assert(pageKey(&line)!=id);seenLookup(pageKey(&line),1);assert(seenFlush());
+  seenLoad();assert(seenCount==2&&seenLookup(id,0));
+  FILE *torn=fopen(seenFile(2),"wb");assert(torn);fclose(torn);
+  seenLoad();assert(seenCount==1&&seenLookup(id,0)&&!seenLookup(pageKey(&line),0));
+  line.text[0]='A';pc++;assert(pageKey(&line)!=id);
+  configDefaults();assert(!maySkip(0)&&maySkip(1)&&!autoReady(1,0));
+  assert(fSetting(&fes.live,"setconf 1 fullskip")&&fSetting(&fes.live,"setconf 0 waitpcm"));
+  assert(fApplySettings(&fes.live)&&maySkip(0)&&autoReady(1,0)&&!autoReady(0,1));
+  ruleSet(2,1);assert(!settings.value[CFG_CONTVOICE]&&ruleOn(2));
+  configDefaults();pc=0;curScene[0]=0;
+  puts("Read keys / deduplication / snapshot rollback / skip / waitpcm OK");
   History h;
   historyOpen(&h,69,69);assert(h.count==64&&h.top==60&&historyIndex(&h,63)==5);
   historyMove(&h,-4);assert(h.top==56&&h.selected==59);

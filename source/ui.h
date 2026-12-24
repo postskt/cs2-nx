@@ -273,12 +273,13 @@ static void rolePanel(void){
   }
  }
 }
+static int ruleStart(void){return 6+roleCount+(roleCount?2:0);}
 static void panel(Page *pages,int cur){
  for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff000000;
  if(screen==CG&&galleryView.data){canvas(&galleryView);return;}
  if(screen==EXTRA){titleScreen();return;}
  if(screen==CONFIG){
-  int tab=focus==0?0:1;
+  int tab=focus>0&&focus<ruleStart();
   configPart("bg",tab,"sys_config",tab);
   if(!tab)configPart("bgAdd",0,"sys_config_add",0);
   for(int i=0;i<3;i++){
@@ -309,7 +310,13 @@ static void panel(Page *pages,int cur){
     layer("sys_config_sound",id+1+100*!on,0,0);
     if(focus==6+roleCount+i)text32(U">",821,482+i*107,16,0x227d17);
    }
-  }else basicSettings();
+  }else{
+   basicSettings();
+   if(focus>=ruleStart()){
+    Sprite *b=sprite("sys_config_basic",100+2*(focus-ruleStart()));
+    if(b&&b->t.data)text32(U">",160+(b->xy[0]-13)*15/16,(b->xy[1]+18)*15/16,16,0x227d17);
+   }
+  }
  }else if(screen==SAVE||screen==LOAD){
   int load=screen==LOAD,base=load?10:0;
   slotPart("bg",load,load);
@@ -412,9 +419,13 @@ static int configPoint(int x,int y,int first){
  const char *sound="sys_config_sound",*basic="sys_config_basic";
  if(first){
   configDrag=-1;
+  if(focus>=ruleStart())focus=0;
   if(configHit("sys_config",106,x,y))return 2;
   for(int i=0;i<2;i++)if(configHit("sys_config",100+i,x,y)){focus=i;return 1;}
   if(!focus){
+   for(int i=0;i<12;i++)if(configHit(basic,100+i,x,y)){
+    ruleSet(i/2,!(i&1));return 1;
+   }
    if(configHit(basic,810,x,y)){settings.value[CFG_FONT]^=1;selectFont();return 1;}
    for(int i=0;i<6;i++)if(configHit(basic,500+i,x,y)){
     settings.value[CFG_BOLD+i/2]=!(i&1);return 1;

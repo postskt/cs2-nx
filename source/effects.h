@@ -154,7 +154,7 @@ static void basicSettings(void){
   int id=100+200*(i/6)+2*(i%6);
   for(int j=0;j<2;j++){
    char key[24];snprintf(key,sizeof key,"btn_%s[%d]",j?"off":"on",i);
-   int on=i>=12?settings.value[CFG_BOLD+i-12]:left[i];
+   int on=i<6?ruleOn(i):i>=12?settings.value[CFG_BOLD+i-12]:left[i];
    basicPart(key,j!=on,id+j+(j!=on?100:0));
   }
  }

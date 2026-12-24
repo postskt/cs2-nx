@@ -64,6 +64,7 @@ static void label(const char*s,int x,int y){
 typedef __CHAR32_TYPE__ char32_t;
 #include "stage.h"
 #include "dialogue.h"
+#include "read_history.h"
 #include "movie.h"
 static void render(Page *p,int n,int state){
  int alpha=settings.value[CFG_OPACITY]*255/100;
@@ -381,6 +382,16 @@ int main(void){
   }
  }
  U galleryRetry=0;
+ seenLoad();
+ uint64_t activeKey=0;
+ int wasRead=0,resumeAuto=0,blockR=0;
+ U nextSeenSave=0;
+ FILE *seenFlag=fopen(ROOT "seen.probe","rb");
+ int seenTest=seenFlag?fgetc(seenFlag):0;if(seenFlag)fclose(seenFlag);
+ int choiceProbe=seenTest=='Q'||seenTest=='N',choiceTicks=0;
+ if(choiceProbe)settings.value[CFG_CONTAUTO]=seenTest=='Q';
+ FILE *seenLog=seenTest?fopen(ROOT "seen.log","w"):NULL;
+ int seenStep=0;
  int reading=-1,letters=0,instant=0;
  U textStart=0,finishedAt=0;
  FILE *readFlag=fopen(ROOT "reader.probe","rb");
@@ -395,7 +406,7 @@ int main(void){
   if(ducking!=speaking){ducking=speaking;applyMix();}
   padUpdate(&pad);u64 k=padGetButtonsDown(&pad);
   if(k&HidNpadButton_Plus)break;
-  if(readTest&&title&&!screen&&!menuVM.ready)k=HidNpadButton_A;
+  if((seenTest||readTest)&&title&&!screen&&!menuVM.ready)k=HidNpadButton_A;
   if(wasDirect&&k){
    // Restore a CPU snapshot only if input interrupts direct presentation.
    syncLayers();render(pages+cur%64,cur+1,state);
@@ -503,6 +514,10 @@ int main(void){
   int oldScreen=screen,oldTitle=title,oldChoice=choice,oldFocus=focus;
   int dy=!!(k&HidNpadButton_AnyDown)-!!(k&HidNpadButton_AnyUp);
   int dx=!!(k&HidNpadButton_AnyRight)-!!(k&HidNpadButton_AnyLeft);
+  if(choiceProbe&&state==2&&!screen&&!title&&++choiceTicks==10){
+   if(seenLog){fprintf(seenLog,"choice auto=%d resume=%d\n",autoRead,resumeAuto);fflush(seenLog);}
+   k=HidNpadButton_A;
+  }
   int accept=!!(k&HidNpadButton_A),cancel=!!(k&HidNpadButton_B);
   int modal=screen||viewer||title||quick>=0;
   if(dy||dx)hot=1;
@@ -633,7 +648,7 @@ int main(void){
     albumControl(k);
     if(albumPoll())dirty=1;
    }
-   int count=screen==CONFIG?6+roleCount+(roleCount?2:0):screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
+   int count=screen==CONFIG?ruleStart()+6:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
    int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:dy;
    int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
    if(screen>=MUSIC&&screen<=AFTER&&!galleryView.data){
@@ -705,7 +720,10 @@ int main(void){
     else uiSound(2);
     accept=0;
    }
-   if(screen==CONFIG&&!focus&&!cancel&&(k&(HidNpadButton_StickL|HidNpadButton_StickR|HidNpadButton_ZL|HidNpadButton_ZR|HidNpadButton_Minus))){
+   if(screen==CONFIG&&focus>=ruleStart()&&!cancel){
+    int i=focus-ruleStart();
+    if(dx||accept)ruleSet(i,dx?dx<0:!ruleOn(i));
+   }else if(screen==CONFIG&&!focus&&!cancel&&(k&(HidNpadButton_StickL|HidNpadButton_StickR|HidNpadButton_ZL|HidNpadButton_ZR|HidNpadButton_Minus))){
     if(k&HidNpadButton_StickL)settings.value[CFG_BOLD]^=1;
     if(k&HidNpadButton_StickR)settings.value[CFG_OUTLINE]^=1;
     if(k&HidNpadButton_Minus)settings.value[CFG_SHADOW]^=1;
@@ -856,6 +874,18 @@ int main(void){
   u64 held=choosing||modal||screen||quick>=0||hidden?0:padGetButtons(&pad);
   if(testPress)held=HidNpadButton_A;
   int textDirty=0;
+  if(seenTest&&!title&&!screen&&reading==cur&&state==1){
+   if(choiceProbe){if(!cur&&!autoRead&&!choiceTicks)k=HidNpadButton_ZR;}
+   else if(seenTest=='W'&&cur<2){if(finishedAt)k=HidNpadButton_A;}
+   else if(seenTest=='A')k=HidNpadButton_X;
+   else held|=HidNpadButton_R;
+  }
+  if(!(held&HidNpadButton_R)&&!choosing)blockR=0;
+  if(blockR)held&=~HidNpadButton_R;
+  if(!testPress&&!timing&&!stageTest&&state==1&&!choosing&&cur==high&&
+     (reading!=cur||!maySkip(wasRead))){
+   held&=~HidNpadButton_R;k&=~(HidNpadButton_X|HidNpadButton_Y);
+  }
   if(quick>=0||viewer||cur<high)autoRead=0;
   if(!modal&&!choosing&&!title&&!screen&&!hidden&&cur==high&&state==1&&reading==cur){
    if(readTest==1){k=HidNpadButton_ZR;readTest=2;}
@@ -870,7 +900,7 @@ int main(void){
    if((k&HidNpadButton_A)&&letterLimit<letters){
     instant=1;k=0;textDirty=1;
    }else if(autoRead&&finishedAt&&SDL_GetTicks()-finishedAt>=autoWait(letters,settings.value[CFG_AUTO])&&
-            !pendingVoice&&!(audioReady&&Mix_Playing(0))&&tick>=duration&&fadeAt>=fadeFrames){
+            autoReady(pendingVoice||(audioReady&&Mix_Playing(0)),tick<duration||fadeAt<fadeFrames)){
     k=HidNpadButton_A;
    }
   }else if(modal||choosing||hidden||state!=1)autoRead=0;
@@ -883,15 +913,25 @@ int main(void){
    if(cur<high)cur++;
    else if(state>0){
     Page next=pages[cur%64];state=advance(&next);
-    if(state==2)break;
+    if(state==2){
+     resumeAuto=autoRead&&settings.value[CFG_CONTAUTO];
+     blockR=!settings.value[CFG_CONTSKIP];
+     autoRead=0;break;
+    }
     if(state==1){fresh=normalStep;high=++cur;pages[cur%64]=next;}
    }
    if(state<=0)break;
+   if((isX||isY)&&cur==high&&!settings.value[CFG_FULLSKIP]&&!seenLookup(pageKey(pages+cur%64),0))break;
    if(isX){int moving=0;for(int i=0;i<5;i++)moving|=pages[cur%64].arc[i][0];if(moving)break;}
    if(isY&&portraitChanged(&origin,pages+cur%64))break;
    }
    dirty=1;
   }
+  if(choosing&&state==1&&!screen&&!title){
+   autoRead=resumeAuto;resumeAuto=0;
+   if(!settings.value[CFG_CONTSKIP])blockR=1;
+  }
+  if(title||state<=0)resumeAuto=0;
   if(suspended&&!title&&state==2&&pendingVar>=0&&(!choosing||accept))state=openForm();
   if(suspended&&(title||state<=0)){
    fReset();memset(&reveal,0,sizeof reveal);formPos=formCount=0;
@@ -977,7 +1017,11 @@ int main(void){
    if(reading!=cur||fresh||oldTitle||choosing||oldScreen==LOAD){
     reading=cur;textStart=now;finishedAt=0;letters=0;
     while(letters<1024&&pages[cur%64].text[letters])letters++;
-    instant=cur<high||!!(held&HidNpadButton_R)||!!(k&(HidNpadButton_X|HidNpadButton_Y));
+    activeKey=cur==high?pageKey(pages+cur%64):0;
+    wasRead=seenLookup(activeKey,0);
+    int skipping=!!(held&HidNpadButton_R)||!!(k&(HidNpadButton_X|HidNpadButton_Y));
+    instant=cur<high||(wasRead&&settings.value[CFG_STILLREAD])||(skipping&&maySkip(wasRead));
+    if(seenLog){fprintf(seenLog,"page=%d read=%d instant=%d auto=%d\n",cur,wasRead,instant,autoRead);fflush(seenLog);}
     if(readLog){fprintf(readLog,"page=%d count=%d start=%u auto=%d\n",cur,letters,now,autoRead);fflush(readLog);}
    }
    int visible=instant?letters:visibleLetters(now-textStart,settings.value[CFG_MSG],letters);
@@ -1154,6 +1198,20 @@ int main(void){
   else for(int y=0;y<720;y++)memcpy(out+y*stride,displayed[y],5120);
   framebufferEnd(&fb);
   }
+  if(!title&&!screen&&!hidden&&!galleryPlayback&&!stageTest&&!capture&&!timing&&state==1&&cur==high&&
+     reading==cur&&letters&&letterLimit==letters&&fadeAt>=fadeFrames){
+   seenLookup(activeKey,1);
+  }
+  if(seenDirty&&(!nextSeenSave||SDL_TICKS_PASSED(now,nextSeenSave)||state==2||title)){
+   seenFlush();nextSeenSave=now+3000;
+  }
+  if(seenLog&&(cur==2||(seenTest=='N'&&cur==1&&finishedAt&&SDL_GetTicks()-finishedAt>3500))&&state==1&&reading==cur){
+   if(++seenStep==4){
+    int ok=seenFlush();
+    fprintf(seenLog,"stop=%d read=%d visible=%d count=%u flush=%d\n",cur,wasRead,letterLimit,seenCount,ok);
+    fclose(seenLog);seenLog=NULL;
+   }
+  }
   if(chartProbeFrame>=0&&chartShots){
    U *out=chartShots+320*180*chartProbeFrame;
    for(int y=0;y<180;y++)for(int x=0;x<320;x++)out[y*320+x]=displayed[y*4][x*4]|0xff000000;
@@ -1276,7 +1334,7 @@ int main(void){
    sceneFx.start=stepForwardFrame?actingStart:SDL_GetTicks();
   }
  }
- fReset();galleryFlush();nx_drop_pending();nx_warm_stop();stopWarm();stopPrefetch();releaseReveal();audioQuit();
+ seenFlush();fReset();galleryFlush();nx_drop_pending();nx_warm_stop();stopWarm();stopPrefetch();releaseReveal();audioQuit();
  if(alternateFont)FT_Done_Face(alternateFont);
  FT_Done_Face(primaryFont);FT_Done_FreeType(lib);if(systemFont.address)plExit();
  if(gpu)videoClose();else framebufferClose(&fb);return 0;

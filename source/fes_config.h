@@ -1,12 +1,13 @@
 #pragma once
 // Numeric settings shared by the FES VM and the host controls.
 enum { CFG_MASTER,CFG_BGM,CFG_SE,CFG_VOICE,CFG_DUCK,CFG_BLINK,CFG_LIP,
-       CFG_PLAY,CFG_SYS=CFG_PLAY+32,CFG_ROLE=CFG_SYS+3,CFG_MSG=CFG_ROLE+3,CFG_AUTO,CFG_BOLD,CFG_OUTLINE,CFG_SHADOW,CFG_OPACITY,CFG_FONT,CFG_TOTAL };
+       CFG_PLAY,CFG_SYS=CFG_PLAY+32,CFG_ROLE=CFG_SYS+3,CFG_MSG=CFG_ROLE+3,CFG_AUTO,CFG_BOLD,CFG_OUTLINE,CFG_SHADOW,CFG_OPACITY,CFG_FONT,CFG_FULLSKIP,CFG_STILLREAD,CFG_CONTVOICE,CFG_CONTAUTO,CFG_CONTSKIP,CFG_WAITPCM,CFG_TOTAL };
 typedef struct {int value[CFG_TOTAL];} FOptions;
 static FOptions settings;
 static void configDefaults(void){
  for(int i=0;i<CFG_TOTAL;i++)settings.value[i]=i<5?80:1;
  settings.value[CFG_MASTER]=100;
+ settings.value[CFG_FULLSKIP]=settings.value[CFG_CONTAUTO]=settings.value[CFG_CONTSKIP]=0;
  settings.value[CFG_BOLD]=settings.value[CFG_SHADOW]=settings.value[CFG_OPACITY]=settings.value[CFG_FONT]=0;
  for(int i=CFG_ROLE;i<CFG_MSG;i++)settings.value[i]=100;
  settings.value[CFG_MSG]=settings.value[CFG_AUTO]=4;
@@ -33,6 +34,7 @@ static void configRead(FILE *f,int *largeText){
  int levels[3];if(fread(levels,sizeof levels,1,f)==1)memcpy(extra.value+CFG_ROLE,levels,sizeof levels);
  int speed[2];if(fread(speed,sizeof speed,1,f)==1)memcpy(extra.value+CFG_MSG,speed,sizeof speed);
  int style[5];if(fread(style,sizeof style,1,f)==1)memcpy(extra.value+CFG_BOLD,style,sizeof style);
+ int rules[6];if(fread(rules,sizeof rules,1,f)==1)memcpy(extra.value+CFG_FULLSKIP,rules,sizeof rules);
  for(int i=0;i<CFG_TOTAL;i++)if(!configValid(i,extra.value[i]))return;
  settings=extra;
 }
@@ -79,3 +81,8 @@ static int visibleLetters(U elapsed,int delay,int count){
  U n=1+(unsigned long long)elapsed*60/(1000*delay);
  return n<(U)count?(int)n:count;
 }
+
+static int ruleOn(int i){return !!settings.value[CFG_FULLSKIP+i]^(i==2);}
+static void ruleSet(int i,int on){settings.value[CFG_FULLSKIP+i]=!!on^(i==2);}
+static int maySkip(int seen){return seen||settings.value[CFG_FULLSKIP];}
+static int autoReady(int voice,int transition){return !transition&&(!voice||!settings.value[CFG_WAITPCM]);}

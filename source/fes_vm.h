@@ -243,6 +243,8 @@ static int fSetting(FState *s,const char *line){
   if(!strcmp(key,"fshadow")&&(U)i<2)slot=CFG_OUTLINE+i;
   if(!strcmp(key,"sysplay")&&(U)i<3)slot=CFG_SYS+i;
  }else if(n==3){
+  const char *rules[]={"fullskip","stillread","contvoice","contauto","contskip","waitpcm"};
+  for(int i=0;!m2&&i<6;i++)if(!strcmp(key,rules[i]))slot=CFG_FULLSKIP+i;
   if(!m2&&!strcmp(key,"fontweight"))slot=CFG_BOLD;
   if(!m2&&!strcmp(key,"wndcolor"))slot=CFG_OPACITY;
   if(!m2&&!strcmp(key,"messpd"))slot=CFG_MSG;

@@ -91,7 +91,10 @@ static void cue(Page *p,int fresh){
  nx_blink(eyesOn);
  U t0=SDL_GetTicks();prepareCast(p,fresh);bindFaces(p);actorMs=SDL_GetTicks()-t0;
  storyMusic(p->bus);
- loadLip(p->voice);prepareVoice(p->voice,speaker>=0&&storyRig[speaker]);pcmEnvelope();
+ loadLip(p->voice);
+ if(*p->voice||!fresh||!settings.value[CFG_CONTVOICE]||!audioReady||!Mix_Playing(0))
+  prepareVoice(p->voice,speaker>=0&&storyRig[speaker]);
+ if(*p->voice)pcmEnvelope();
  U now=SDL_GetTicks();beginActing(p,now,fresh);
  for(int i=0;i<5;i++)trackExpression(i,now);
 }
