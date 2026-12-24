@@ -14,6 +14,7 @@ typedef struct {
 } FState;
 typedef struct {
  char *text,*line[8192];
+ unsigned short macro[8192];int macros;
  int count,active,steps,failed,index[16],num,focus,arc[5];
  FState live,trial;
  char child[48],resume[64];int nested,pressed,fadeIn,fadeOut;
@@ -23,6 +24,22 @@ static int fLabel(const char *name){
  for(int i=0;i<fes.count;i++)
   if(*fes.line[i]=='#'&&!strcasecmp(fes.line[i]+1,name))return i+1;
  return -1;
+}
+// Macro names denote integers. A dollar prefix dereferences that integer.
+static int fSymbol(const char **src,int *value){
+ const char *p=*src;
+ if(!isalpha((unsigned char)*p)&&*p!='_')return 0;
+ while(isalnum((unsigned char)*p)||*p=='_')p++;
+ size_t len=p-*src;
+ for(int i=0;i<fes.macros;i++){
+  const char *l=fes.line[fes.macro[i]];
+  if(strncmp(l,*src,len)||(l[len]!=' '&&l[len]!='\t'))continue;
+  char *end;const char *num=ws(l+len);
+  long long n=strtoll(num,&end,10);
+  if(end==num||*end||n<(-2147483647LL-1)||n>2147483647LL)return 0;
+  *src=p;*value=(int)n;return 1;
+ }
+ return 0;
 }
 static int fInt(FState *s,const char *arg,int *out){
  char *end;int kind=*arg=='$'?1:*arg=='\\'?2:0;
@@ -34,7 +51,11 @@ static int fInt(FState *s,const char *arg,int *out){
   long long i=(long long)s->local[a]+b;if(i<0||i>=1024)return 0;
   *out=(int)((U)s->local[i]+(U)c);return 1;
  }
- long v=strtol(arg,&end,10);
+ int symbol;
+ long v;
+ if(fSymbol(&arg,&symbol)){v=symbol;end=(char*)arg;}
+ else{
+ long v0=strtol(arg,&end,10);v=v0;
  if(end==arg){
   if(kind)return 0;
   for(int i=0;i<fes.count;i++){
@@ -42,6 +63,7 @@ static int fInt(FState *s,const char *arg,int *out){
    if(sscanf(fes.line[i],"%63s %d %c",key,&k,&tail)==2&&!strcmp(key,arg)){*out=k;return 1;}
   }
   return 0;
+ }
  }
  if(kind){
   if(v<0||v>=1024)return 0;
@@ -112,6 +134,8 @@ static int fExpr(FState *s,const char **q,int min,int depth,int eval,int *ok){
    p++;v=fExpr(s,&p,1,depth+1,eval,ok);
    if(!*ok||*p!=')'){*ok=0;return 0;}
    p++;
+  }else if(isalpha((unsigned char)*p)||*p=='_'){
+   if(!fSymbol(&p,&v)){*ok=0;return 0;}
   }else{
    char *end;long long n=strtoll(p,&end,10);
    if(!isdigit((unsigned char)*p)||n>2147483648LL){*ok=0;return 0;}
@@ -152,8 +176,17 @@ static int fCondition(FState *s,const char *src,int *ok){
  return *ok&&result!=0;
 }
 static int fAssign(FState *s,const char *line){
- char *end;long k=strtol(line+1,&end,10);
- if(end==line+1||k<0||k>=1024)return 0;
+ const char *end=line+1;int k;
+ if(*end=='('){
+  int valid=1;end++;k=fCalc(s,&end,0,&valid);
+  if(!valid||*end!=')')return 0;
+  end++;
+ }else if(!fSymbol(&end,&k)){
+  char *tail;long n=strtol(end,&tail,10);
+  if(tail==end||n<0||n>=1024)return 0;
+  end=tail;k=(int)n;
+ }
+ if((U)k>=1024)return 0;
  int *dest=(*line=='$'?s->global:s->local)+k;
  const char *q=ws(end);char op=*q;
  if(op&&strchr("+-*/%",op))q++;
@@ -219,7 +252,6 @@ static int fRun(FState *s,const char *label,int depth){
    int action=!strcmp(op,"_SYS_SAVE_FORCE")?-1:!strcmp(op,"_SYS_LOAD_FORCE")?-2:!strcmp(op,"_SYS_SYSTEM_FORCE")?-3:0;
    if(action){s->exitCode=action;s->exited=1;return 1;}
   }
-  if(!strcmp(obj,"$g_SYSVOICE_TYPE")&&!strcmp(op,"="))continue;
   if(!strcmp(obj,"next")||!strcmp(obj,"call")){
    if(!fRun(s,op,depth+1))return 0;
    if(!strcmp(obj,"next"))return 1;
@@ -285,13 +317,15 @@ static int fSource(const char *path){
   ok=plain&&uncompress((Bytef*)plain,&len,(Bytef*)raw+16,n-16)==Z_OK;
   free(raw);if(!ok){free(plain);return 0;}raw=plain;n=len;
  }
- raw[n]=0;fes.text=raw;
+ raw[n]=0;fes.text=raw;int macro=0;
  for(char *p=raw;*p;){
   char *l=p;p+=strcspn(p,"\r\n");if(*p)*p++=0;
   l=(char*)ws(l);l[strcspn(l,";")]=0;
   size_t len=strlen(l);while(len&&isspace((unsigned char)l[len-1]))l[--len]=0;
   if(!len)continue;
   if(fes.count==8192)return 0;
+  if(*l=='#')macro=!strcmp(l,"#MACRO");
+  else if(macro)fes.macro[fes.macros++]=fes.count;
   fes.line[fes.count++]=l;
  }
  return 1;

@@ -71,7 +71,10 @@ def prepare(sd, name, src, entry, scripts, font):
         from fes import import_forms
         import_forms(src,dst)
         from extra_index import build_extra
-        build_extra(src,dst,list(dict.fromkeys(scripts+archives)))
+        mounts=list(dict.fromkeys(scripts+archives))
+        build_extra(src,dst,mounts)
+        from fes_audit import write_report
+        write_report(dst,dst/"fes-audit.json",mounts)
     if font or bundled.is_file():
         shutil.copyfile(font or bundled,dst/"font.ttc")
     table=bytearray(131072)

@@ -80,6 +80,10 @@ int main(int argc,char **argv){
   assert(fes.live.local[8]==0);
   puts("FES indexed compound guards / press-release / right click OK");
   assert(fLoad("./parent.fes")&&fes.live.childResult==-1);
+  assert(fes.live.global[502]==19&&fes.live.global[77]==2);
+  int namedOK=1;
+  assert(fCondition(&fes.live,"$(g_BASE+$g_INDEX)==VALUE",&namedOK)&&namedOK);
+  assert(!fAssign(&fes.live,"$g_MISSING = 4")&&!fAssign(&fes.live,"$(g_BASE+525) = 4"));
   fes.live.clock=12;
   assert(fClick(0,0,&result)&&result==-4&&!fes.trial.obj[0].enabled);
   assert(!fChildReturn(-1)&&fes.live.clock==12);

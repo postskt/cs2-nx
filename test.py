@@ -10,7 +10,19 @@ with tempfile.TemporaryDirectory() as tmp:
     src.mkdir()
     (src/"patch.int").write_bytes(demo())
     (src/"scene.int").write_bytes(demo().replace(b"CatScene",b"invalid!"))
+    import json,struct,zlib
+    sample=b"#MACRO\ng_TEMP 23\n#OBJECT FILE\nbutton a\n#START\n$g_TEMP = 9\nbutton getsize g_TEMP g_MISSING 1\n"
+    blob=b"FES"+bytes(13)+zlib.compress(sample)
+    (src/"forms.int").write_bytes(struct.pack("<4sI64sII",b"KIF",1,b"example.fes",80,len(blob))+blob)
     d=prepare(root,"second",src,"intro.cst",["patch.int","scene.int"],None)
+    data=json.loads((d/"fes-audit.json").read_text())
+    assert data["scripts"]==1 and data["lines"]==2
+    assert data["findings"]=={"review:getsize":1,"symbol:g_MISSING":1}
+    assert data["files"]["forms.int/example.fes"]["issues"]["review:getsize"]==[7]
+    from fes_audit import audit
+    (src/"bad.fes").write_bytes(b"FES")
+    assert "bad.fes" in audit(src)["errors"]
+    print("FES audit / archive / macros / line numbers / bad input OK")
     assert not (d/"test.bin").exists()
     subprocess.run([exe],cwd=d,check=True)
     try:
@@ -190,9 +202,15 @@ endif
 #part.PUSH_R
 exit 99
 """)
-    (root/"parent.fes").write_text(r"""#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
+    (root/"parent.fes").write_text(r"""#MACRO
+g_BASE 500
+g_INDEX 77
+VALUE 19
+#OBJECT FILE ID.0 ID.1 PL PRI ENABLE DISP
 btn a 0 1 pl 1 1 1
 #START
+$g_INDEX = 2
+$(g_BASE+$g_INDEX) = VALUE
 next WAIT
 #WAIT
 #btn.PUSH_L

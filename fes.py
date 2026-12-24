@@ -3,7 +3,9 @@ import re, zlib
 from pathlib import Path
 
 def read_source(path):
-    b=path.read_bytes()
+    return decode_source(path.read_bytes())
+
+def decode_source(b):
     if b.startswith(b"FES"):
         d=zlib.decompressobj()
         b=d.decompress(b[16:],2097153)
