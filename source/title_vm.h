@@ -93,9 +93,67 @@ static int menuCompile(void){
  }
  return menuSprite(&menuVM.back,menuVM.back.normal);
 }
+typedef struct {MenuTrack image;FAnim anim;int show,hide;} IntroLayer;
+static struct {IntroLayer obj[64];int n,total,quick;} introVM;
+static int introCompile(void){
+ int start=fLabel("APPEND_NOTIC_NEXT"),end=fLabel("IN2");
+ if(start<0||end<=start)return 0;
+ int tick=0,finish=0,last=-1,wipes=0;
+ for(int i=start;i<end-1;i++){
+  char *line=fes.line[i],name[48],op[32];int v;
+  if(!strcmp(line,"wait")){tick=finish;continue;}
+  if(sscanf(line,"wait %d",&v)==1){
+   if((unsigned)v>600)return 0;
+   tick+=v;if(tick>3600)return 0;continue;
+  }
+  if(sscanf(line,"%47s %31s",name,op)!=2)continue;
+  if(!strcmp(op,"wipe")){
+   if(last<0)return 0;
+   FAnim *t=&introVM.obj[last].anim;
+   if(!fTrack(t,line,tick,&finish))return 0;
+   Sprite *m=sprite(t->mask,0);if(!m||!m->t.data)return 0;
+   wipes++;continue;
+  }
+  if(!strcmp(op,"disp")&&sscanf(line,"%*s disp %d",&v)==1&&v){
+   for(int j=-1;j<24;j++){
+    char key[48];MenuTrack image={0};
+    if(j<0)strcpy(key,name);else snprintf(key,sizeof key,"%.40s[%d]",name,j);
+    if(!menuObject(&image,key,0)){if(j<0)continue;break;}
+    if(introVM.n>=64||!menuSprite(&image,image.normal))return 0;
+     last=introVM.n++;
+    introVM.obj[last]=(IntroLayer){.image=image,.show=tick,.hide=10000};
+    if(j<0)break;
+   }
+   continue;
+  }
+  for(int j=0;j<introVM.n;j++){
+   IntroLayer *o=introVM.obj+j;const char *id=o->image.name;
+   if(strcmp(id,name)&&(strncmp(id,name,strlen(name))||id[strlen(name)]!='['))continue;
+   if(!strcmp(op,"disp"))o->hide=tick+40;
+   else if(!strcmp(op,"scale")){int x,y;if(sscanf(line,"%*s scale %d%% %d%%",&x,&y)==2&&(unsigned)x<=400&&(unsigned)y<=400){
+    o->anim.sx.a=x*.01f;o->anim.sy.a=y*.01f;
+   }}
+   else fTrack(&o->anim,line,tick,&finish);
+  }
+ }
+ if(wipes<3||!tick)return 0;
+ introVM.total=tick;return 1;
+}
+static void introDraw(int tick){
+ memset(pixels,0,sizeof pixels);
+ for(int y=0;y<720;y++)for(int x=160;x<1120;x++)pixels[y][x]=0xffffffff;
+ for(int i=0;i<introVM.n;i++){
+  IntroLayer *o=introVM.obj+i;
+  if(tick>=o->show&&tick<o->hide)
+   animatedLayer(o->image.file,o->image.normal,0,0,&o->anim,tick);
+ }
+}
 static void menuLoad(void){
  memset(&menuVM,0,sizeof menuVM);menuVM.group=-1;
- menuVM.ready=fSource(ROOT "title.fes")&&menuCompile();fReset();
+ menuVM.ready=fSource(ROOT "title.fes")&&menuCompile();
+ memset(&introVM,0,sizeof introVM);introVM.quick=menuVM.intro;
+ if(menuVM.ready&&introCompile())menuVM.intro=introVM.total;
+ fReset();
 }
 static void menuLayer(MenuTrack *t,int frame,int dx,int dy,int opacity){
  if(opacity<=0)return;
@@ -134,6 +192,7 @@ static void menuCache(void){
  memcpy(titleBase,pixels,sizeof pixels);menuVM.cached=1;
 }
 static void menuFrame(int g,int selected,int highlight,int tick){
+ if(!g&&introVM.total&&tick<introVM.total){introDraw(tick);return;}
  if(!menuVM.cached){memset(pixels,0,sizeof pixels);menuCache();}
  int intro=g?0:menuVM.intro;
  int alpha=!g&&tick<menuVM.fade?tick*255/menuVM.fade:255;
@@ -143,13 +202,14 @@ static void menuFrame(int g,int selected,int highlight,int tick){
  for(int i=0;i<menuVM.count[g];i++){
   MenuTrack *t=menuVM.button[g]+i;
   int dt=tick-intro-t->start;if(dt<0)continue;
-  int a=dt>=t->fade?t->to:t->from+(t->to-t->from)*dt/t->fade;
-  float u=t->move&&dt<t->move?(float)dt/t->move:1;
+  int a=lroundf(fTween(t->from,t->to,dt,t->fade));
+  float u=fTween(0,1,dt,t->move);
   menuLayer(t,highlight&&selected==i?t->hover:t->normal,t->x+lroundf(t->dx*u),t->y+lroundf(t->dy*u),a);
  }
 }
 static void drawScriptMenu(int g,int selected,int highlight){
  if(menuVM.group!=g){
+  if(menuVM.group>=0){introVM.total=0;menuVM.intro=introVM.quick;}
   menuVM.group=g;menuVM.epoch=SDL_GetTicks();menuVM.skip=0;
  }
  int end=(g?0:menuVM.intro)+menuVM.end[g];

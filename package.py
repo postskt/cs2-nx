@@ -4,7 +4,7 @@ from pathlib import Path
 from profile_tool import prepare
 
 font,mpg=map(Path,sys.argv[1:])
-out=Path("CS2-NX-v0.4.0.zip")
+out=Path("CS2-NX-v0.5.0.zip")
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
     demo=prepare(root,"demo",None,"",[],font)

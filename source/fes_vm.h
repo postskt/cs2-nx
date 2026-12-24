@@ -1,10 +1,13 @@
 #pragma once
+#include "fes_anim.h"
 // Bounded FES event VM. Global assignments are transactional until an event succeeds.
 typedef struct {
+ FAnim anim;
  char name[48],file[48];
  int frame[2],id,x,y,pri,visible,enabled,button;
 } FObject;
 typedef struct {
+ int clock,end;
  int local[1024],global[1024],n,exitCode,exited,right,current;
  FObject obj[96];
  char cue[48];
@@ -158,14 +161,23 @@ static int fRun(FState *s,const char *label,int depth){
    if(fields!=3||*end||end==obj+1||k<0||k>=1024||!fInt(s,a,(*obj=='$'?s->global:s->local)+k))return 0;
    continue;
   }
-  if(!strcmp(obj,"wait")||!strcmp(obj,"keyskip")||!strcmp(obj,"baseimg")||
-     !strcmp(op,"draw")||!strcmp(op,"fade")||!strcmp(op,"lock")||!strcmp(op,"play"))continue;
-  if(!strcmp(op,"arc")){if(sscanf(l,"%*s arc %d %d %d %d %d",fes.arc,fes.arc+1,fes.arc+2,fes.arc+3,fes.arc+4)!=5)return 0;continue;}
+  if(!strcmp(obj,"wait")){
+   if(!*op)s->clock=s->end>s->clock?s->end:s->clock;
+   else{int delay;if(!fInt(s,op,&delay)||(unsigned)delay>3600)return 0;s->clock+=delay;}
+   continue;
+  }
+  if(!strcmp(obj,"keyskip")||!strcmp(obj,"baseimg")||
+     !strcmp(op,"draw")||!strcmp(op,"lock")||!strcmp(op,"play"))continue;
   int at=fObject(s,obj),hit=0;
   for(int j=0;j<s->n;j++){
    FObject *o=s->obj+j;
    if(j!=at&&(at>=0||strncmp(o->name,obj,strlen(obj))||o->name[strlen(obj)]!='['))continue;
    hit=1;
+   if(fTrack(&o->anim,l,s->clock,&s->end))continue;
+   int ax,ay;
+   if(!strcmp(op,"scale")&&sscanf(l,"%*s scale %d%% %d%%",&ax,&ay)==2&&(unsigned)ax<=400&&(unsigned)ay<=400){
+    o->anim.sx.a=ax*.01f;o->anim.sy.a=ay*.01f;continue;
+   }
    int val;if(!fInt(s,a,&val))return 0;
    if(!strcmp(op,"settbl")&&(unsigned)val<2){
     const char *q=b;int ok=1;
@@ -177,7 +189,7 @@ static int fRun(FState *s,const char *label,int depth){
    else if(!strcmp(op,"pos")&&fInt(s,b,&o->y))o->x=val;
    else return 0;
   }
-  if(!hit&&strcmp(op,"disp")&&!(fes.nested&&!strcmp(op,"enable")))return 0;
+  if(!hit&&strcmp(op,"disp")&&strcmp(op,"fade")&&!(fes.nested&&!strcmp(op,"enable")))return 0;
  }
  return !level||s->exited;
 }
@@ -263,7 +275,7 @@ static int fRead(const char *path,int nested){
    fes.index[fes.num++]=i;
   }
  }
- fes.focus=-1;return fes.num>0;
+ s->clock=0;fes.focus=-1;return fes.num>0;
 }
 static int fLoad(const char *path){return fRead(path,0);}
 static int fEvent(FState *s,int index,const char *action){
@@ -273,7 +285,8 @@ static int fEvent(FState *s,int index,const char *action){
 }
 static int fFocus(int index){
  if(index==fes.focus)return 1;
- fes.steps=0;fes.trial=fes.live;memset(fes.arc,0,sizeof fes.arc);
+ fes.steps=0;fes.trial=fes.live;
+ if(fes.focus>=0)fes.trial.obj[fes.index[fes.focus]].anim.arc=(FCurve){0};
  if(fes.focus>=0&&!fEvent(&fes.trial,fes.focus,"unfocus"))return 0;
  if(!fEvent(&fes.trial,index,"focus")||fes.trial.exited)return 0;
  fes.live=fes.trial;fes.focus=index;return 1;

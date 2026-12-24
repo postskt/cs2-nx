@@ -149,6 +149,10 @@ int main(void){
   if(menuVM.ready){
    menuTest=0;
    int at=menuVM.intro;
+   if(introVM.total){
+    int ticks[]={75,240,422,493,560,640};
+    for(int j=0;j<6;j++){menuFrame(0,0,0,ticks[j]);panelShot("intro",j,0);}
+   }
    menuFrame(0,0,0,menuVM.fade/2);panelShot("title",0,0);
    menuFrame(0,0,0,at+10);panelShot("title",1,0);
    menuFrame(0,0,0,at+menuVM.end[0]);panelShot("title",2,0);
@@ -265,6 +269,7 @@ int main(void){
    if(cur+1>=rangeEnd){fprintf(timing,"done\n");fclose(timing);timing=NULL;break;}
   }
   if(testPress)k=HidNpadButton_A;
+  if(menuTest==5&&menuVM.group==0&&menuVM.frame>0&&menuVM.frame<menuVM.intro)k=HidNpadButton_A;
   if(menuTest>=0&&menuVM.group==(screen==EXTRA)&&menuVM.frame>=menuVM.end[screen==EXTRA]+(screen?0:menuVM.intro)){
    static const u64 sequenceKeys[]={HidNpadButton_Down,HidNpadButton_Down,HidNpadButton_Down,HidNpadButton_A,HidNpadButton_B};
    FILE *trace=fopen(ROOT "menu-events.log","a");

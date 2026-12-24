@@ -91,16 +91,19 @@ static W run(Bits*s){
 static int unpack(B *p,W n,B *rows,W stride,W height,W cpp){
  if(n<24)return 0;
  W packed=word(p+8),raw=word(p+12),cp=word(p+16),cl=word(p+20),total=stride*height;
- if(packed>n-24||cp>n-24-packed||raw>total||!cl||cl>total+32)return 0;
- B *data=malloc(raw+1),*ctrl=malloc(cl),*planes=calloc(total,1);int ok=0;
+ // Tiny HG-3 strips can pad the four bit planes to 1 KiB in total.
+ W capacity=total<1024?1024:total;
+ if(packed>n-24||cp>n-24-packed||raw>capacity||!cl||cl>capacity+32)return 0;
+ B *data=malloc(raw+1),*ctrl=malloc(cl),*planes=calloc(capacity,1);int ok=0;
  uLongf a=raw+1,b=cl;
  if(!data||!ctrl||!planes||uncompress(data,&a,p+24,packed)!=Z_OK||a!=raw||
     uncompress(ctrl,&b,p+24+packed,cp)!=Z_OK||b!=cl)goto done;
  Bits bits={ctrl,0,cl*8};int literal=nextBit(&bits);
- if(run(&bits)!=total)goto done;
+ W encoded=run(&bits);
+ if(encoded!=total&&encoded!=capacity)goto done;
  W used=0;
- for(W i=0;i<total;literal=!literal){
-  W k=run(&bits);if(!k||k>total-i)goto done;
+ for(W i=0;i<encoded;literal=!literal){
+  W k=run(&bits);if(!k||k>encoded-i)goto done;
   if(literal){if(k>raw-used)goto done;memcpy(planes+i,data+used,k);used+=k;}
   i+=k;
  }
@@ -108,7 +111,7 @@ static int unpack(B *p,W n,B *rows,W stride,W height,W cpp){
  for(W i=0;i<256;i++){spread[i]=0;for(int j=0;j<4;j++)spread[i]|=((i>>(2*j))&3)<<(8*j);}
  W q=total/4;
  for(W i=0;i<q;i++){
-  W v=0;for(int j=0;j<4;j++)v=(v<<2)|spread[planes[j*q+i]];
+  W v=0;for(int j=0;j<4;j++)v=(v<<2)|spread[planes[j*(encoded/4)+i]];
   for(int j=0;j<4;j++,v>>=8)rows[4*i+j]=((v&255)>>1)^-(v&1);
  }
  for(W i=cpp;i<total;i++)rows[i]+=rows[i-(i<stride?cpp:stride)];

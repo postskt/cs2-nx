@@ -9,6 +9,7 @@ static U pixels[720][1280],titleBase[720][1280];
 #define blend(...) ((void)0)
 #define SDL_GetTicks() 0
 #include <math.h>
+#define animatedLayer(...) ((void)0)
 #include "source/title_vm.h"
 int main(void){
  menuLoad();

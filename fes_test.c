@@ -4,6 +4,16 @@ extern unsigned char *asset_bytes(const char *,U *);
 #include <assert.h>
 int main(int argc,char **argv){
  if(argc==1){
+  FAnim t={0};int end=0;
+  assert(fTrack(&t,"obj fade 30 0 255",10,&end));
+  assert(fSample(t.alpha,0,255)==0&&fSample(t.alpha,25,255)==127.5f&&fSample(t.alpha,40,0)==255);
+  assert(fTrack(&t,"obj move 8 @-10 0",4,&end)&&fSample(t.x,8,0)==5);
+  assert(fTrack(&t,"obj arc 20 0 90 0 10",0,&end)&&fSample(t.arc,10,0)==45);
+  assert(fTrack(&t,"obj wipe 60 testmask",5,&end)&&end==65);
+  assert(fTrack(&t,"obj mrot 60 0 0 150",0,&end)&&fSample(t.angle,30,0)==-75);
+  assert(fTrack(&t,"obj mscale 40 100% 100%",0,&end)&&fSample(t.sy,20,0)==.5f);
+  assert(!fTrack(&t,"obj fade -1 0 255",0,&end));
+  puts("FES animation tracks OK");
   nums[44]=7;
   assert(fLoad("./sample.fes")&&fes.num==1);
   int result=-1;

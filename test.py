@@ -176,3 +176,26 @@ with tempfile.TemporaryDirectory() as tmp:
     result=subprocess.check_output([exe],cwd=root,text=True)
     assert "intro=12 frames=18,21 bg=cover:7" in result and "start=3 dx=-15 action=1" in result
     print("Title tracks / timing / action dispatch OK")
+
+# 1x1 strip with four padded planes. Only the last plane sets the first pixel.
+import struct,zlib
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    exe=root/"strip.exe"
+    subprocess.run(["gcc","-I.","-x","c","-","-lz","-o",exe],input=r"""
+#include "source/assets.c"
+int main(void){
+ B buf[2100],out[4]={0};
+ int n=fread(buf,1,sizeof buf,stdin);
+ return !unpack(buf,n,out,4,1,4)||out[0]!=1||out[1]||out[2]||out[3];
+}
+""",text=True,check=True)
+    for size in (4,1024,512):
+        raw=bytearray(size)
+        raw[size*3//4]=2
+        bits="1"+("0"*(size.bit_length()-1)+bin(size)[2:])*2
+        ctrl=int(bits[::-1],2).to_bytes((len(bits)+7)//8,"little")
+        a,b=zlib.compress(raw),zlib.compress(ctrl)
+        payload=struct.pack("<6I",0,1,len(a),size,len(b),len(ctrl))+a+b
+        assert subprocess.run([exe],input=payload).returncode==(size==512)
+    print("HG-3 compact / padded / invalid strip OK")

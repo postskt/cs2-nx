@@ -30,6 +30,7 @@ static int nativeChart(void){
  }else ok=0;
  fReset();fes=*parent;free(parent);return ok;
 }
+static U formEpoch,focusEpoch;
 static int nativeForm(void){
  char path[180];fReset();
  if(!genericUI||!pathFor(path,pendingForm,"fes")||!fLoad(path))return 0;
@@ -56,10 +57,14 @@ static int nativeForm(void){
   strcpy(b->key,o->file);b->code=formValues[i];b->id=o->frame[0];b->x=o->x;b->y=o->y;
  }
  memcpy(nums,fes.live.global,sizeof nums);
- fes.active=1;formCount=fes.num;return 1;
+ formEpoch=focusEpoch=SDL_GetTicks();fes.active=1;formCount=fes.num;return 1;
 }
 static void drawNativeForm(void){
+ U now=SDL_GetTicks();
+ if(fes.focus!=formPos)focusEpoch=now;
  fFocus(formPos);
+ int tick=(now-formEpoch)*60ULL/1000,age=(now-focusEpoch)*60ULL/1000;
+ if(layout.age<0)age=tick=1000000;
  int order[96],n=0;
  for(int i=0;i<fes.live.n;i++){
   FObject *o=fes.live.obj+i;if(!o->visible)continue;
@@ -67,14 +72,14 @@ static void drawNativeForm(void){
   while(j&&fes.live.obj[order[j-1]].pri>o->pri){order[j]=order[j-1];j--;}
   order[j]=i;
  }
- int moving=layout.age>=0&&layout.age<fes.arc[0];
+ int moving=tick<fes.live.end;
  for(int i=0;i<n;i++){
-  FObject *o=fes.live.obj+order[i];int x=o->x,y=o->y;
-  if(moving&&order[i]==fes.index[formPos]){
-   float a=(fes.arc[1]+(fes.arc[2]-(float)fes.arc[1])*layout.age/fes.arc[0])*0.017453293f;
-   x+=lroundf(fes.arc[3]*cosf(a));y+=lroundf(fes.arc[4]*sinf(a));
-  }
-  layer(o->file,o->frame[o->id],x,y);
+  FObject *o=fes.live.obj+order[i];FAnim anim=o->anim;
+  if(anim.arc.len){
+   if(age<anim.arc.len)moving=1;
+   anim.arc.start=tick-age;
+  }else anim.rx=anim.ry=0;
+  animatedLayer(o->file,o->frame[o->id],o->x,o->y,&anim,tick);
  }
  layout.age=moving?layout.age+1:-1;
 }
