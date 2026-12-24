@@ -140,6 +140,7 @@ int main(void){
  int viewer=0;
  static Page pages[64];int cur=0,high=0,dirty=1;
  int state=initVM()?1:-1;
+ if(genericUI)voiceMenuInit();
  FILE *cfgProbe=fopen(ROOT "config.probe","rb");
  if(cfgProbe){
   int write=fgetc(cfgProbe)=='W';fclose(cfgProbe);
@@ -148,9 +149,13 @@ int main(void){
    int ok=soundForm(values,write);
    if(write&&ok){
     ok=fSetting(&fes.trial,"m2_setconf eff_blink 0")&&fSetting(&fes.trial,"m2_setconf eff_lip 1");
+    if(roleCount==3){
+     settings.value[CFG_ROLE]=40;settings.value[CFG_ROLE+1]=70;
+     settings.value[CFG_PLAY+3]=0;settings.value[CFG_SYS+1]=0;
+    }
     if(ok&&fApplySettings(&fes.trial))options(1);
    }
-   screen=CONFIG;focus=2;panel(pages,0);panelShot("volume",write,0);screen=focus=0;
+   screen=CONFIG;focus=roleCount?6:2;panel(pages,0);panelShot("volume",write,0);screen=focus=0;
    int normal=SDL_AtomicGet(&gain);ducking=1;applyMix();
    int low=SDL_AtomicGet(&gain);ducking=0;applyMix();
    FILE *log=fopen(ROOT "config.log","w");
@@ -158,6 +163,17 @@ int main(void){
     fprintf(log,"write=%d ok=%d volumes=%d,%d,%d,%d,%d blink=%d lip=%d gain=%d,%d voice=%d se=%d\n",
       write,ok,values[0],values[1],values[2],values[3],values[4],eyesOn,lipsOn,normal,low,
       audioReady?Mix_Volume(0,-1):-1,audioReady?Mix_Volume(1,-1):-1);
+    fprintf(log,"roles=%d\n",roleCount);
+    for(int i=0;i<roleCount;i++){
+     const char *key=roleClips[i][0];
+     int story=roleGain(key,0,0),sys=roleGain(key,1,0);
+     fprintf(log,"bank=%s dialogue=%d system=%d",voiceBank[i],story,sys);
+     for(int j=0;j<3;j++){
+      int played=previewRole(i);
+      fprintf(log," %s:%d",systemKey,played?Mix_Volume(2,-1):-1);
+     }
+     fprintf(log,"\n");
+    }
     fclose(log);
    }
   }
@@ -556,7 +572,7 @@ int main(void){
     albumControl(k);
     if(albumPoll())dirty=1;
    }
-   int count=screen==CONFIG?6:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
+   int count=screen==CONFIG?6+roleCount:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
    int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:dy;
    int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
    if(screen>=MUSIC&&screen<=AFTER&&!galleryView.data){
@@ -628,12 +644,23 @@ int main(void){
     else uiSound(2);
     accept=0;
    }
-   if(screen==CONFIG&&!focus&&(k&(HidNpadButton_X|HidNpadButton_Y))){
+   if(screen==CONFIG&&focus>=6&&!cancel){
+    int role=focus-6;
+    if(k&HidNpadButton_X)settings.value[CFG_PLAY+3+role]^=1;
+    if(k&HidNpadButton_Y)settings.value[CFG_SYS+role]^=1;
+    if(dx){
+     int v=settings.value[CFG_ROLE+role]+dx*5;
+     settings.value[CFG_ROLE+role]=v<0?0:v>100?100:v;
+    }
+    if(accept&&!previewRole(role))uiSound(2);
+    if(k)applyMix();
+   }else if(screen==CONFIG&&!focus&&(k&(HidNpadButton_X|HidNpadButton_Y))){
     if(k&HidNpadButton_X)eyesOn=!eyesOn;
     if(k&HidNpadButton_Y)lipsOn=!lipsOn;
     uiSound(1);
    }else if(cancel){
     if(screen==CONFIG){
+     if(auditioning)playSystemKey(NULL);
      if(genericUI)soundForm(settings.value,1);
      options(1);
     }

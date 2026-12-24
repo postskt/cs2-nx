@@ -1,3 +1,4 @@
+#include "fes_config.h"
 #include <vorbis/vorbisfile.h>
 typedef struct {unsigned char *buf;size_t len,pos;OggVorbis_File vf;SDL_AudioStream *stream;} Decoder;
 typedef struct {Decoder d;MusicBus spec;ogg_int64_t start,end;int elapsed,length;U loops;} Track;
@@ -164,6 +165,7 @@ static void SDLCALL voiceMeter(int channel,void *stream,int bytes,void *ctx){
  SDL_AtomicAdd(&mixedFrames,bytes/4);
 }
 static int beginVoiceChannel(void){
+ Mix_Volume(0,roleGain(lastVoice,0,0));
  SDL_AtomicSet(&mixedFrames,0);
  voiceTracked=Mix_RegisterEffect(0,voiceMeter,NULL,NULL);
  if(Mix_PlayChannel(0,voiceChunk,0)==0)return 1;
@@ -182,7 +184,7 @@ static Mix_Chunk *takeVoice(const char *key);
 static void prepareVoice(const char *key,int defer){
  if(!audioReady||!strcasecmp(key,lastVoice))return;
  audioStopVoice();
- if(*key&&(voiceChunk=takeVoice(key))){
+ if(*key&&roleGain(key,0,0)&&(voiceChunk=takeVoice(key))){
   snprintf(lastVoice,sizeof lastVoice,"%s",key);pendingVoice=defer;
   if(!defer&&beginVoiceChannel())voiceStart=SDL_GetTicks();
  }

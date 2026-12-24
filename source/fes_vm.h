@@ -278,6 +278,7 @@ static int fAssign(FState *s,const char *line){
  if((U)k>=1024)return 0;
  int *dest=(*line=='$'?s->global:s->local)+k;
  const char *q=ws(end);char op=*q;
+ if((op=='+'||op=='-')&&q[1]==op&&!q[2])return fOp(*dest,op,1,dest);
  if(op&&strchr("+-*/%",op))q++;
  if(*q!='=')return 0;
  q=ws(q+1);int ok=1,value;

@@ -112,16 +112,23 @@ static void compose(void){
  }
 }
 static int voicePlayed;
-static int playSystemKey(const char *key){
+static char systemKey[96];
+static int auditioning;
+static int playSystemClip(const char *key,int previewVoice){
  static Mix_Chunk *clip;
  if(!audioReady)return 0;
+ int level=roleGain(key,1,previewVoice);
+ if(key&&!level)key=NULL;
  Mix_Chunk *next=key?decodeSound(key):NULL;
  if(key&&!next)return 0;
  Mix_HaltChannel(2);
  if(clip)Mix_FreeChunk(clip);
+ auditioning=previewVoice&&next;
+ snprintf(systemKey,sizeof systemKey,"%s",key?key:"");
  clip=next;if(!clip)return 0;
- Mix_Volume(2,configLevel(CFG_VOICE));return Mix_PlayChannel(2,clip,0)==2;
+ Mix_Volume(2,level);return Mix_PlayChannel(2,clip,0)==2;
 }
+static int playSystemKey(const char *key){return playSystemClip(key,0);}
 static void systemVoice(int type){
  char key[48];snprintf(key,sizeof key,"a_system_%03d",type);
  if(playSystemKey(key))voicePlayed=type;

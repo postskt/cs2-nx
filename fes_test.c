@@ -99,6 +99,17 @@ int main(int argc,char **argv){
   rewind(cfg);configDefaults();configRead(cfg,&big);fclose(cfg);
   assert(!big&&settings.value[CFG_BGM]==60&&settings.value[CFG_SE]==80&&settings.value[CFG_VOICE]==70);
   assert(settings.value[CFG_BLINK]&&!settings.value[CFG_LIP]);
+  configDefaults();
+  strcpy(voiceBank[0],"alpha");strcpy(voiceBank[1],"b");roleCount=2;
+  settings.value[CFG_ROLE]=40;settings.value[CFG_PLAY+3]=0;settings.value[CFG_SYS+1]=0;
+  assert(!roleGain("ALPHA_line",0,0)&&roleGain("alpha_system",1,0)==41);
+  assert(!roleGain("b_sys",1,0)&&roleGain("b_story",0,0)==102);
+  assert(roleGain("alpha_sample",1,1)==41&&roleGain("alphax_story",0,0)==102);
+  cfg=tmpfile();assert(cfg&&configWrite(cfg,0));rewind(cfg);configDefaults();configRead(cfg,&big);fclose(cfg);
+  assert(settings.value[CFG_ROLE]==40&&!settings.value[CFG_PLAY+3]&&!settings.value[CFG_SYS+1]);
+  assert(fAssign(&fes.live,"\\30++")&&fes.live.local[30]==1);
+  roleCount=0;
+  puts("Role gain / dialogue mute / system mute / preview / restore OK");
   puts("FES settings / pending values / volume precision / legacy OK");
   fMeasure=measure;
   assert(fLoad("./geometry.fes")&&fes.live.global[39]==155&&fes.live.global[41]==65);

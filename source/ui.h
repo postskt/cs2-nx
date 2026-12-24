@@ -217,6 +217,62 @@ static void slotOverlay(void){
 }
 #include "log_view.h"
 #include "extra_view.h"
+// Evaluate the test callback in isolation; only cache the resolved keys.
+static char roleClips[3][3][48];
+static int roleSample;
+static void voiceMenuInit(void){
+ roleCount=roleSample=0;
+ FVM *parent=malloc(sizeof *parent);if(!parent)return;
+ *parent=fes;memset(&fes,0,sizeof fes);
+ if(fSource(ROOT "config_sound.fes")&&fLabel("test.PUSH_L")>=0){
+  for(int i=0;i<fes.count&&fes.soundCount<48;i++)
+   if(sscanf(fes.line[i],"SOUND %47s",fes.soundNames[fes.soundCount])==1)fes.soundCount++;
+  for(int i=0;i<3;i++){
+   FState *s=&fes.live;memset(s,0,sizeof *s);
+   s->n=1;s->current=0;s->childResult=-1;
+   snprintf(s->obj[0].name,48,"test[%d]",i);
+   int ok=1;
+   for(int j=0;j<3;j++){
+    fes.steps=0;s->soundEvent=0;s->soundKey[0]=0;
+    if(!fRun(s,"test.PUSH_L",0)||s->soundEvent!=1||!s->soundKey[0]){ok=0;break;}
+    const char *key=s->soundKey;size_t len=strcspn(key,"_");
+    if(!len||!key[len]||len>=sizeof voiceBank[i]||voiceRole(key)>=0){ok=0;break;}
+    if(!j){memcpy(voiceBank[i],key,len);voiceBank[i][len]=0;}
+    if(strlen(voiceBank[i])!=len||strncasecmp(voiceBank[i],key,len)){ok=0;break;}
+    strcpy(roleClips[i][j],key);
+   }
+   if(!ok)break;
+   roleCount++;
+  }
+ }
+ fReset();fes=*parent;free(parent);
+}
+static int previewRole(int i){
+ if((U)i>=(U)roleCount)return 0;
+ const char *key=roleClips[i][roleSample];roleSample=(roleSample+1)%3;
+ return playSystemClip(key,1);
+}
+static void rolePanel(void){
+ const char *atlas="sys_config_sound";
+ for(int i=0;i<roleCount;i++){
+  int active=focus==6+i,base=301+i*10;
+  for(int j=0;j<2;j++){
+   int on=settings.value[(j?CFG_SYS:CFG_PLAY+3)+i];
+   layer(atlas,base+j*2+100*on,0,0);
+   layer(atlas,base+j*2+1+100*!on,0,0);
+  }
+  layer(atlas,base+4+100*active,0,0);
+  Sprite *rail=sprite(atlas,350+i);
+  if(!rail||!rail->t.data)continue;
+  int v=settings.value[CFG_ROLE+i],x=rail->xy[0],y=rail->xy[1],w=rail->t.w;
+  layer("sys_config_gage",active,x+(w-23)*v/100,y);
+  for(int d=0;d<3;d++){
+   Sprite *digit=sprite(atlas,1050+i*10+d);
+   if(digit&&digit->t.data)layer("sys_config_num01",v%10,digit->xy[0],digit->xy[1]);
+   v/=10;if(!v)break;
+  }
+ }
+}
 static void panel(Page *pages,int cur){
  for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff000000;
  if(screen==CG&&galleryView.data){canvas(&galleryView);return;}
@@ -246,6 +302,7 @@ static void panel(Page *pages,int cur){
     layer("sys_config_num01",v%10,333,y-10);
     if(focus==i+1)text32(U">",190,y*15/16+6,16,0x227d17);
    }
+   rolePanel();
   }else basicSettings();
  }else if(screen==SAVE||screen==LOAD){
   int load=screen==LOAD,base=load?10:0;
@@ -292,7 +349,7 @@ static void applyMix(void){
  int bg=settings.value[CFG_BGM],duck=settings.value[CFG_DUCK];
  SDL_AtomicSet(&gain,configLevel(ducking&&duck<bg?CFG_DUCK:CFG_BGM));
  if(audioReady){
-  Mix_Volume(0,configLevel(CFG_VOICE));Mix_Volume(1,configLevel(CFG_SE));Mix_Volume(2,configLevel(CFG_VOICE));
+  Mix_Volume(0,roleGain(lastVoice,0,0));Mix_Volume(1,configLevel(CFG_SE));Mix_Volume(2,roleGain(systemKey,1,auditioning));
  }
 }
 static void options(int write){
