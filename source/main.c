@@ -229,7 +229,7 @@ int main(void){
   for(screen=MUSIC;screen<=AFTER;screen++){
    panel(pages,0);panelShot("extra",screen,0);
    FSkin *skin=extraSkin();
-   if(report)fprintf(report,"screen=%d rows=%d\n",screen,skin?skin->count:0);
+   if(report)fprintf(report,"screen=%d rows=%d groups=%d,%d,%d\n",screen,skin?skin->count:0,skin?skin->group[0]:0,skin?skin->group[1]:0,skin?skin->group[2]:0);
    if(screen==CG){
     galleryMark('C',"test_cg");gallerySlot=1;
     if(report)fprintf(report,"unlock=%d locked=%d frame=%d\n",!!galleryKey('C',0),!galleryKey('C',1),extraFrame(skin,0,0,0,0));
@@ -242,6 +242,19 @@ int main(void){
   for(int i=0;i<4;i++){
    extraSwitch(1);
    if(report)fprintf(report,"tab=%d page=%d slot=%d\n",screen,cgPage,gallerySlot);
+  }
+  FILE *testAudio=fopen(ROOT "album.probe","rb");
+  if(testAudio){
+   fclose(testAudio);galleryMark('M',"probe_fx");screen=MUSIC;
+   albumMode=2;int start=albumPlay(0);
+   albumControl(HidNpadButton_X);int held=albumPaused;
+   albumControl(HidNpadButton_X);
+   U until=SDL_GetTicks()+6000;
+   while(start&&!SDL_TICKS_PASSED(SDL_GetTicks(),until)&&!albumPoll())SDL_Delay(10);
+   int next=extraTrack;albumControl(HidNpadButton_StickL);
+   int prev=extraTrack;albumControl(HidNpadButton_Y);
+   if(report)fprintf(report,"audio start=%d paused=%d next=%d prev=%d stopped=%d peak=%d\n",start,held,next,prev,extraTrack,SDL_AtomicGet(&audible));
+   albumMode=1;focus=0;
   }
   if(report)fclose(report);
   extraTrack=-1;screen=0;entries=collectionDirty=0;
@@ -457,6 +470,10 @@ int main(void){
    k=0;
   }else if(screen){
    dirty=!!k||(menuVM.ready&&screen==EXTRA&&dirty);
+   if(screen==MUSIC){
+    albumControl(k);
+    if(albumPoll())dirty=1;
+   }
    int count=screen==CONFIG?4:screen==EXTRA?(menuVM.ready?6:5):screen==MUSIC?20:screen==SAVE||screen==LOAD?9:3;
    int delta=screen==SAVE||screen==LOAD?dy*3+dx:screen==MUSIC?dy+10*dx:dy;
    int pg=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
@@ -507,7 +524,7 @@ int main(void){
     cancel=accept=delta=0;
    }else if(screen==CG){
     delta=!!(k&HidNpadButton_X)-!!(k&HidNpadButton_Y);
-    if(delta||pg){cgPage=delta?0:(cgPage+pg+3)%3;gallerySlot=0;}
+    if(delta||pg){cgPage=delta?0:(cgPage+pg+groupPages(focus))%groupPages(focus);gallerySlot=0;}
     else if(dx||dy){
      int total=9;while(total>1&&galleryGroup(focus,cgPage,total-1)<0)total--;
      gallerySlot=(gallerySlot+dx+3*dy+total*4)%total;
@@ -515,7 +532,7 @@ int main(void){
    }else if(screen==REPLAY||screen==AFTER){
     delta=!!(k&HidNpadButton_X)-!!(k&HidNpadButton_Y);
     if(delta){cgPage=gallerySlot=0;}
-    else if(screen==REPLAY&&(pg||dx)){cgPage=(cgPage+pg+dx+2)%2;gallerySlot=0;}
+    else if(screen==REPLAY&&(pg||dx)){cgPage=(cgPage+pg+dx+groupPages(focus))%groupPages(focus);gallerySlot=0;}
     else if(dy){
      int total=screen==AFTER?3:4;
      while(total>1&&galleryGroup(focus,cgPage,total-1)<0)total--;
@@ -535,7 +552,7 @@ int main(void){
     uiSound(1);
    }else if(cancel){
     if(screen==CONFIG)options(1);
-    if(screen>=MUSIC){screen=EXTRA;focus=sub;audioPlayBgm("bgm01");}
+    if(screen>=MUSIC){albumStop();screen=EXTRA;focus=sub;audioPlayBgm("bgm01");}
     else{screen=0;focus=notice=0;}
    }else if(screen==CONFIG&&(dx||accept)){
     if(!focus)large=!large;
@@ -562,10 +579,7 @@ int main(void){
     }else if(screen==CG){
      galleryBrowse(1);
     }else if(screen==MUSIC){
-     const char *track=galleryKey('M',focus);
-     if(track){audioPlayBgm(track);extraTrack=focus;}
-     else if(!entries){
-     char key[24];snprintf(key,sizeof key,"bgm%02d",focus<3?focus+16:focus<18?focus-2:focus+1);audioPlayBgm(key);extraTrack=focus;}
+     albumPlay(focus);
     }else if(screen==SAVE||screen==LOAD){
      char path[128];slotPath(path,slotPage*9+focus);
      if(screen==SAVE){

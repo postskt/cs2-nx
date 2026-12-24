@@ -38,7 +38,8 @@ static int pump(Decoder *d){
  long n=ov_read(&d->vf,pcm,sizeof pcm,0,2,1,&section);
  return n>0&&SDL_AudioStreamPut(d->stream,pcm,n)==0;
 }
-static SDL_atomic_t gain={102};
+static SDL_atomic_t gain={102},albumOnce,albumEnd;
+static int albumDraining; // callback-owned while the hook is installed
 static void musicCallback(void *data,Uint8 *out,int len){
  memset(out,0,len);
  int level=SDL_AtomicGet(&gain),peak=0;
@@ -49,13 +50,21 @@ static void musicCallback(void *data,Uint8 *out,int len){
    Sint16 tmp[2048];int want=len-off;if(want>sizeof tmp)want=sizeof tmp;
    for(int tries=0;SDL_AudioStreamAvailable(d->stream)<want&&tries<64;tries++){
     ogg_int64_t left=t->end-ov_pcm_tell(&d->vf);
+    if(left<=0&&k==0&&SDL_AtomicGet(&albumOnce)){
+     if(!albumDraining){SDL_AudioStreamFlush(d->stream);albumDraining=1;}
+     break;
+    }
     if(left<=0){if(ov_pcm_seek(&d->vf,t->start))break;left=t->end-t->start;t->loops++;}
     char pcm[8192];int stride=ov_info(&d->vf,-1)->channels*2;
     if(left<=0)break;
     int n=ov_read(&d->vf,pcm,left>8192/stride?8192:(int)left*stride,0,2,1,NULL);
     if(n<=0||SDL_AudioStreamPut(d->stream,pcm,n))break;
    }
-   int n=SDL_AudioStreamGet(d->stream,tmp,want);if(n<=0)break;
+   int n=SDL_AudioStreamGet(d->stream,tmp,want);
+   if(n<=0){
+    if(!k&&albumDraining&&SDL_AtomicGet(&albumOnce))SDL_AtomicSet(&albumEnd,1);
+    break;
+   }
    Sint16 *v=(Sint16*)(out+off);
    for(int i=0;i<n/2;i++){
     int g=t->spec.to;
@@ -101,6 +110,7 @@ static void audioInit(void){
 static void audioStopBgm(void){
  if(audioReady)Mix_HookMusic(NULL,NULL);
  for(int i=0;i<4;i++)closeDecoder(&tracks[i].d);
+ albumDraining=0;SDL_AtomicSet(&albumOnce,0);SDL_AtomicSet(&albumEnd,0);
  memset(tracks,0,sizeof tracks);lastBgm[0]=0;
 }
 static long long loopTag(vorbis_comment *c,const char *name){

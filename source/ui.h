@@ -108,7 +108,7 @@ static void titleScreen(void){
  if(genericUI){
   for(int y=0;y<720;y++)for(int x=0;x<1280;x++)pixels[y][x]=0xff28190f+(y/45)*0x010101;
   text32(U"CS2 NX",144,164,56,0xfafafa);
-  text32(U"CAT SYSTEM 2    /    PREVIEW  0.12",148,208,18,0xbce6a2);
+  text32(U"CAT SYSTEM 2    /    PREVIEW  0.13",148,208,18,0xbce6a2);
   const char32_t *items[]={U"Start / Continue",quickExists?U"Quick load":U"Quick load  (empty)",large?U"Text size   Large":U"Text size   Normal",U"Exit"};
   for(int i=0;i<4;i++){
    int y=306+i*65;
@@ -153,12 +153,27 @@ static void slotStart(void){
 
 static Texture galleryView;
 static int gallerySlot;
+static FSkin *extraSkin(void);
+static int groupSize(int who){
+ static const int defaults[2][3]={{23,22,22},{6,7,6}};
+ if(screen==AFTER)return 3;
+ FSkin *s=extraSkin();int limit=screen==CG?27:8;
+ if(s&&s->capacity==(screen==CG?9:4)){
+  for(int i=0;i<3;i++)if(!s->group[i]||s->group[i]>limit)return defaults[screen==REPLAY][who];
+  return s->group[who];
+ }
+ return defaults[screen==REPLAY][who];
+}
+static int groupPages(int who){
+ int n=screen==CG?9:screen==REPLAY?4:3;
+ return (groupSize(who)+n-1)/n;
+}
 static int galleryGroup(int who,int page,int slot){
- static const int start[]={0,23,45,67},replay[]={0,6,13,19};
- if(screen==AFTER)return who*3+slot;
- const int *base=screen==CG?start:replay;
- int n=base[who]+page*(screen==CG?9:4)+slot;
- return n<base[who+1]?n:-1;
+ if((unsigned)who>=3||page<0||page>=groupPages(who))return -1;
+ int n=page*(screen==CG?9:screen==REPLAY?4:3)+slot;
+ if(n>=groupSize(who))return -1;
+ for(int i=0;i<who;i++)n+=groupSize(i);
+ return n;
 }
 static void galleryBrowse(int direction){
  int group=galleryGroup(focus,cgPage,gallerySlot),start=-1;

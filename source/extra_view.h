@@ -38,7 +38,54 @@ static int extraFrame(FSkin *skin,int i,int selected,int group,int fallback){
  int ok=1,id=fCalc(&vars,&q,0,&ok);
  return ok&&!*q&&id>0&&id<=65535?id:fallback;
 }
-static int extraTrack=-1;
+static int extraTrack=-1,albumMode=1,albumPaused;
+static int albumNext(int current,int dir,int shuffle){
+ int slots[20],n=0;
+ for(int i=1;i<=20;i++){
+  int k=(current+dir*i+40)%20;
+  if(entries&&!galleryKey('M',k))continue;
+  if(!shuffle)return k;
+  if(k!=current)slots[n++]=k;
+ }
+ return n?slots[rand()%n]:current;
+}
+static void albumStop(void){
+ if(extraTrack>=0)audioStopBgm();
+ extraTrack=-1;albumPaused=0;
+}
+static int albumPlay(int i){
+ if((unsigned)i>=20||!audioReady)return 0;
+ char fallback[16];const char *key=galleryKey('M',i);
+ if(!entries){
+  snprintf(fallback,sizeof fallback,"bgm%02d",i<3?i+16:i<18?i-2:i+1);
+  key=fallback;
+ }
+ if(!key)return 0;
+ audioStopBgm();albumPaused=0;extraTrack=-1;
+ SDL_AtomicSet(&albumOnce,albumMode!=1);
+ audioPlayBgm(key);
+ if(!tracks[0].d.stream){audioStopBgm();return 0;}
+ extraTrack=focus=i;return 1;
+}
+static void albumControl(u64 k){
+ if(k&HidNpadButton_Y)albumStop();
+ else if(k&HidNpadButton_X){
+  if(extraTrack<0)albumPlay(focus);
+  else{albumPaused=!albumPaused;Mix_HookMusic(albumPaused?NULL:musicCallback,NULL);}
+ }else if(k&HidNpadButton_Minus){
+  albumMode=(albumMode+1)%4;
+  if(extraTrack>=0)SDL_AtomicSet(&albumOnce,albumMode!=1);
+ }else if(k&(HidNpadButton_StickL|HidNpadButton_StickR)){
+  int n=albumNext(extraTrack<0?focus:extraTrack,k&HidNpadButton_StickL?-1:1,0);
+  albumPlay(n);
+ }
+}
+static int albumPoll(void){
+ if(extraTrack<0||albumPaused||!SDL_AtomicSet(&albumEnd,0))return 0;
+ int n=albumMode==1?extraTrack:albumNext(extraTrack,1,albumMode==3);
+ if(!albumMode||!albumPlay(n))albumStop();
+ return 1;
+}
 static int extraMode(int page){
  static const int modes[]={CG,REPLAY,MUSIC,AFTER};
  return modes[(page+4)%4];
@@ -47,6 +94,7 @@ static int extraTab(void){
  return screen==CG?0:screen==REPLAY?1:screen==MUSIC?2:3;
 }
 static void extraSwitch(int delta){
+ if(screen==MUSIC)albumStop();
  screen=extraMode(extraTab()+delta);
  focus=cgPage=gallerySlot=0;
 }
@@ -76,7 +124,10 @@ static void extraPanel(void){
  extraPart(skin,"bg",-1,0,0);
  for(int i=0;i<5;i++)extraPart(skin,"sysButton",i,i==mode,(screen==MUSIC?3007:3000)+i);
  if(screen==MUSIC){
-  for(int i=0;i<7;i++)extraPart(skin,"btn",i,0,3000+i);
+  for(int i=0;i<7;i++){
+   int lit=i>=4?albumMode==i-3:i==0?extraTrack>=0&&!albumPaused:i==1?extraTrack<0:0;
+   extraPart(skin,"btn",i,lit,3000+i);
+  }
   extraVolume(skin);
   for(int i=0;i<20;i++){
    Sprite *v=extraPart(skin,"thumbnail",i,i==focus,(i==focus?1100:1000)+i);
@@ -86,7 +137,7 @@ static void extraPanel(void){
   }
   return;
  }
- if(screen!=AFTER)for(int i=0;i<(screen==CG?3:2);i++)
+ if(screen!=AFTER)for(int i=0;i<groupPages(focus);i++)
   extraPart(skin,"pageButton",i,i==cgPage,2000+i+100*(i==cgPage));
  for(int i=0;i<3;i++)extraPart(skin,"charButton",i,focus==i,(focus==i?1100:1000)+i);
  const char *thumb=screen==CG?"ex_cgmode_thumbnail":screen==REPLAY?"ex_replaymode_thumbnail":"ex_aftermode_thumbnail";

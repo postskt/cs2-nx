@@ -70,6 +70,8 @@ def prepare(sd, name, src, entry, scripts, font):
     if src:
         from fes import import_forms
         import_forms(src,dst)
+        from extra_index import build_extra
+        build_extra(src,dst,list(dict.fromkeys(scripts+archives)))
     if font or bundled.is_file():
         shutil.copyfile(font or bundled,dst/"font.ttc")
     table=bytearray(131072)

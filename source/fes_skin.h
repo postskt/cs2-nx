@@ -17,7 +17,7 @@ static void skinLayout(FTextStyle *style,const char *args){
   style->mask|=1u<<i;style->color[i]=a|(b<<8)|(c<<16);break;
  }
 }
-typedef struct {char table[20][2][64];FTextStyle text,speaker;FSkinRow row[128];int count,datePos[14],dateMask;char dateFont[48];} FSkin;
+typedef struct {int group[3],capacity;char table[20][2][64];FTextStyle text,speaker;FSkinRow row[128];int count,datePos[14],dateMask;char dateFont[48];} FSkin;
 static FSkinRow *skinFind(FSkin *skin,const char *name){
  for(int i=0;i<skin->count;i++)if(!strcmp(skin->row[i].name,name))return skin->row+i;
  return NULL;
@@ -69,6 +69,13 @@ static int skinParse(FSkin *skin){
     }
    }
   }
+  int who,value,used=0;
+  if(sscanf(p,"\\14 = %d%n",&value,&used)==1&&used&&!p[used]&&value>0&&value<=9)
+   skin->capacity=value;
+  used=0;
+  if(i+2<fes.count&&sscanf(p,"if (\\5==%d)%n",&who,&used)==1&&used&&!p[used]&&(unsigned)who<3&&
+     !strcmp(fes.line[i+2],"endif")&&sscanf(fes.line[i+1],"\\11 = %d%n",&value,&used)==1&&
+     !fes.line[i+1][used]&&value>0&&value<=64)skin->group[who]=value;
   int item,state;char expr[64],extra;
   if(sscanf(p,"thumbnail[%d] settbl %d %63s %c",&item,&state,expr,&extra)==3&&
      (unsigned)item<20&&(state==1||state==2))

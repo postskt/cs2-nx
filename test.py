@@ -274,3 +274,26 @@ int main(void){
 }
 """,text=True,check=True)
     subprocess.run([exe],cwd=root,check=True)
+
+from extra_index import build_extra, cg_entries
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    src=root/"assets";src.mkdir()
+    data=struct.pack("<III",0,0,1)+struct.pack("<I64sI64s64s",0,b"group",2,b"view_a",b"view_b")
+    (src/"cglist_n.dat").write_bytes(data)
+    (src/"ex_music.fes").write_text("bgm sndtbl 03 sample 1\n")
+    (src/"ex_replaymode.fes").write_text("#REPLAY_CST_SET\nif ($900==2)\nstrvar 200 clip\nendif\n")
+    assert build_extra(src,root)==4
+    original=(root/"extra.index").read_bytes()
+    assert original==b"C 0 view_a\nC 0 view_b\nM 3 sample\nR 1 clip.cst\n"
+    assert not build_extra(src,root) and original==(root/"extra.index").read_bytes()
+    (root/"extra.index").unlink()
+    (root/"collection0.bin").touch()
+    assert not build_extra(src,root) and not (root/"extra.index").exists()
+    try:
+        list(cg_entries(data[:-1]))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted incomplete group")
+    print("Extra index / manual preservation / malformed group OK")
