@@ -15,6 +15,22 @@ int main(void){
  int num=0;
  assert(loadState("test.bin",&loaded,&num)&&num==2&&loaded.text[0]=='P');
  assert(!strcmp(loaded.bus[1].key,"rain")&&loaded.bus[1].to==25&&nums[399]==71&&!strcmp(strings[200],"abc"));
+ static Page ring[64];
+ for(int i=0;i<70;i++){
+  ring[i%64]=loaded;ring[i%64].text[0]=100+i;
+  snprintf(ring[i%64].voice,96,"voice%d",i);
+ }
+ assert(saveWithLog("history.bin",ring+5,70,ring,69));
+ memset(ring,0,sizeof ring);
+ assert(loadWithLog("history.bin",ring,&num,ring)&&logPrior==63);
+ assert(ring[0].text[0]==169&&ring[1].text[0]==106&&!strcmp(ring[63].voice,"voice68"));
+ assert(saveWithLog("again.bin",ring,1,ring,0));
+ assert(loadWithLog("again.bin",ring,&num,ring)&&logPrior==63&&ring[1].text[0]==106);
+ FILE *bad=fopen("again.bin","rb+");assert(bad);
+ fseek(bad,-1,SEEK_END);int v0=fgetc(bad);fseek(bad,-1,SEEK_END);fputc(v0^1,bad);fclose(bad);
+ assert(loadWithLog("again.bin",ring,&num,ring)&&!logPrior&&ring[0].text[0]==169);
+ assert(loadWithLog("test.bin",&loaded,&num,ring)&&!logPrior);
+ puts("History save / wrap / re-save / damaged trailer / legacy OK");
  assert(advance(&loaded)==1&&loaded.text[0]=='E');
  assert(advance(&loaded)==1&&loaded.text[0]=='E');
  assert(advance(&loaded)==0);

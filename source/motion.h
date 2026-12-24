@@ -75,7 +75,8 @@ static int parseMotionFields(const char *raw,char out[8][64]){
  if(f<8)out[f][j]=0;
  return f+1;
 }
-static int saveState(const char *path,const Page *page,int pageNum){
+#include "history_store.h"
+static int saveWithLog(const char *path,const Page *page,int pageNum,const Page *ring,int cur){
  char tmp[256],bak[256];if(strlen(path)>245)return 0;
  snprintf(tmp,sizeof tmp,"%s.tmp",path);snprintf(bak,sizeof bak,"%s.bak",path);
  FILE *f=fopen(tmp,"wb");if(!f)return 0;
@@ -91,12 +92,16 @@ static int saveState(const char *path,const Page *page,int pageNum){
  sum=crc32(sum,(Bytef*)&cursor,sizeof cursor);
  sum=crc32(sum,(Bytef*)&pos,sizeof pos);
  ok=ok&&fwrite(&cursor,sizeof cursor,1,f)==1&&fwrite(&pos,sizeof pos,1,f)==1&&fwrite(&script,4,1,f)==1&&fwrite(&sum,4,1,f)==1;
+ if(ok)ok=logWrite(f,ring,cur);
  if(fclose(f)!=0)ok=0;
  if(!ok){remove(tmp);return 0;}
  FILE *old=fopen(path,"rb");int hadOld=old!=NULL;
  if(old){fclose(old);remove(bak);if(rename(path,bak)){remove(tmp);return 0;}}
  if(rename(tmp,path)){if(hadOld)rename(bak,path);remove(tmp);return 0;}
  return 1;
+}
+static int saveState(const char *path,const Page *page,int num){
+ return saveWithLog(path,page,num,NULL,0);
 }
 // Keep S2V1/S2V2 layout. Never overwrite live VM variables on a failed read.
 typedef struct {int values[1024];char text[1024][96];Page page;} SavePayload;
@@ -105,7 +110,7 @@ static int validPageData(const Page *p){
  for(int i=0;i<5;i++)if(p->motion[i][255]||p->fg[i][95])return 0;
  return 1;
 }
-static int loadState(const char *path,Page *page,int *pageNum){
+static int loadWithLog(const char *path,Page *page,int *pageNum,Page *ring){
  FILE *f=fopen(path,"rb");
  if(!f&&strlen(path)<246){char bak[256];snprintf(bak,sizeof bak,"%s.bak",path);f=fopen(bak,"rb");}
  if(!f)return 0;
@@ -133,9 +138,11 @@ static int loadState(const char *path,Page *page,int *pageNum){
  }else if(ok&&*data->page.bgm){
   MusicBus *v=data->page.bus;strcpy(v->key,data->page.bgm);v->from=v->to=100;v->revision=1;
  }
+ int priorCount=0;
+ LogRecord *rows=ok&&ring&&magic==0x33563253?logRead(f,&priorCount):NULL;
  fclose(f);
  for(int i=0;ok&&i<1024;i++)if(data->text[i][95])ok=0;
- if(!ok){free(data);return 0;}
+ if(!ok){free(rows);free(data);return 0;}
  unsigned char *prior=buf;U oldSize=size,oldBase=base,oldCount=count,oldPc=pc;
  char oldScene[64];memcpy(oldScene,curScene,sizeof oldScene);buf=NULL;
  ok=scene(sc)&&savedPc<=count&&(magic!=0x33563253||script==crc32(0,buf,size));
@@ -156,13 +163,27 @@ static int loadState(const char *path,Page *page,int *pageNum){
  }
  if(!ok){
   free(buf);buf=prior;size=oldSize;base=oldBase;count=oldCount;pc=oldPc;
-  memcpy(curScene,oldScene,sizeof oldScene);free(data);return 0;
+  memcpy(curScene,oldScene,sizeof oldScene);free(rows);free(data);return 0;
  }
+ if(ring){
+  logPrior=priorCount;
+  for(int i=0;i<priorCount;i++){
+   Page *p=ring+64-priorCount+i;
+   memset(p,0,sizeof *p);
+   memcpy(p->name,rows[i].name,sizeof p->name);
+   memcpy(p->text,rows[i].text,sizeof p->text);
+   memcpy(p->voice,rows[i].voice,sizeof p->voice);
+  }
+ }
+ free(rows);
  free(prior);pc=savedPc;*pageNum=(int)pnum;
  memcpy(nums,data->values,sizeof nums);memcpy(strings,data->text,sizeof strings);
  *page=data->page;free(data);restorePosition=pos;restoreMusic=1;restoreCursor=cursor;
  pendingVar=-1;pendingForm[0]=0;scriptAt=0;memset(pendingTrack,0,sizeof pendingTrack);
  return 1;
+}
+static int loadState(const char *path,Page *page,int *num){
+ return loadWithLog(path,page,num,NULL);
 }
 #include "stage_commands.h"
 static void command(Page *p,const char *s){

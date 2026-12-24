@@ -10,7 +10,9 @@ static FT_Face face;
 // the remaining background weight and the second is the text contribution.
 static unsigned short ink[208][1280];
 static int recordingClick;
+static int logClip;
 static void blend(int x,int y,U rgb,int a){
+ if(logClip&&(y<105||y>=660))return;
  if(!a||(unsigned)x>=1280||(unsigned)y>=720)return;
  if(compositor.direct&&y>=512&&x>=160&&x<1120){
   if(recordingClick&&(unsigned)(x-976)<64&&(unsigned)(y-656)<48){packet.click[y-656][x-976]=(rgb&0xffffff)|((U)a<<24);return;}
@@ -213,7 +215,7 @@ int main(void){
  if(stageFlag)fclose(stageFlag);
  int panelTest=0;
  int checkStep=0,probeNum=0,resumeCapture=0;
- if(state>0&&loadState(ROOT "resume.probe",pages,&probeNum)){
+ if(state>0&&loadWithLog(ROOT "resume.probe",pages,&probeNum,pages)){
   title=0;started=1;state=resumePage(pages,probeNum);
   checkStep=state==2&&reveal.enabled;
   resumeCapture=state==2&&!reveal.enabled;
@@ -232,7 +234,16 @@ int main(void){
  int historyTest=-1;
  if(!title&&state==1&&cur>=4){
   FILE *check=fopen(ROOT "history.probe","rb");
-  if(check){fclose(check);historyTest=-2;}
+  if(check){
+   fclose(check);historyTest=-2;
+   const char *tmp=ROOT "history-check.tmp";
+   if(slotExists(tmp)==0&&slotExists(ROOT "history-check.tmp.bak")==0&&
+      saveWithLog(tmp,pages+cur%64,cur+1,pages,cur)){
+    Page copy;int num;
+    if(loadWithLog(tmp,&copy,&num,pages)){pages[0]=copy;cur=high=0;}
+    remove(tmp);
+   }
+  }
  }
  U galleryRetry=0;
  while(!movieQuit&&appletMainLoop()){
@@ -273,14 +284,15 @@ int main(void){
    if(cur+1>=rangeEnd){fprintf(timing,"done\n");fclose(timing);timing=NULL;break;}
   }
   if(historyTest==-2)historyTest=0;
+  else if(historyTest>=0&&logSlide)k=0;
   else if(historyTest>=0){
-   static const u64 keys[]={HidNpadButton_Up,HidNpadButton_L,HidNpadButton_A,HidNpadButton_R,HidNpadButton_B};
-   if((historyTest==0||historyTest==5)?screen!=0:screen!=LOG)historyTest=-1;
+   static const u64 keys[]={HidNpadButton_Up,HidNpadButton_L,HidNpadButton_A,HidNpadButton_R,HidNpadButton_X,HidNpadButton_Y,HidNpadButton_B};
+   if((historyTest==0||historyTest==7)?screen!=0:screen!=LOG)historyTest=-1;
    else{
     if(historyTest>0)panelShot("history",historyTest,screen);
     FILE *report=fopen(ROOT "history.log","a");
-    if(report){fprintf(report,"step=%d screen=%d cur=%d pc=%u top=%d selected=%d playing=%d rows=%d mixer=%d\n",historyTest,screen,cur,pc,history.top,history.selected,logPlaying,logSkin.count,audioReady&&Mix_Playing(0));fclose(report);}
-    if(historyTest==5){historyTest=-1;k=0;}else k=keys[historyTest++];
+    if(report){fprintf(report,"step=%d screen=%d cur=%d pc=%u top=%d selected=%d playing=%d rows=%d mixer=%d prior=%d chunk=%d more=%d\n",historyTest,screen,cur,pc,history.top,history.selected,logPlaying,logSkin.count,audioReady&&Mix_Playing(0),logPrior,logChunk,logMore);fclose(report);}
+    if(historyTest==7){historyTest=-1;k=0;}else k=keys[historyTest++];
    }
   }
   if(testPress)k=HidNpadButton_A;
@@ -344,7 +356,7 @@ int main(void){
    }
    if(genericUI&&(k&HidNpadButton_L)&&cur==high){
     saveCursor=formPos;
-    if(saveState(ROOT "save.bin",pages+cur%64,-(cur+1)))quickExists=1;
+    if(saveWithLog(ROOT "save.bin",pages+cur%64,-(cur+1),pages,cur))quickExists=1;
    }
    if(dy||dx){formPos=(formPos+(dy?dy:dx)+formCount)%formCount;layout.age=0;formMoveSound();dirty=1;}
    if(!captured&&genericUI&&formCount){
@@ -411,7 +423,7 @@ int main(void){
    k=0;
   }else if(screen==LOG){
    int step=!!(k&HidNpadButton_R)-!!(k&HidNpadButton_L);
-   dirty=!!k;
+   dirty=!!k||logSlide;
    if(cancel){audioStopVoice();logPlaying=-1;screen=focus=0;}
    else if(accept){
     Page *entry=pages+historyIndex(&history,history.selected);
@@ -420,7 +432,9 @@ int main(void){
      audioPlayVoice(entry->voice);
      if(audioReady&&Mix_Playing(0))logPlaying=history.selected;
     }
-   }else if(dy||dx||step)historyMove(&history,dy?dy:4*(step?step:dx));
+   }else if(dy||dx||step)logMove(dy?dy:4*(step?step:dx));
+   else if((k&HidNpadButton_X)&&logMore)logChunk++;
+   else if((k&HidNpadButton_Y)&&logChunk>0)logChunk--;
    if(logPlaying>=0&&!Mix_Playing(0)){logPlaying=-1;dirty=1;}
    k=0;
   }else if(screen){
@@ -532,10 +546,10 @@ int main(void){
       int exists=slotExists(path);
       if(cur!=high||exists<0)notice=3;
       else if(exists&&!overwrite){manage.ask=1;manage.yes=0;notice=0;}
-      else if(saveState(path,pages+cur%64,state==2?-(cur+1):cur+1)){savePreview(path);newestSlot=slotPage*9+focus;notice=1;}else notice=3;
+      else if(saveWithLog(path,pages+cur%64,state==2?-(cur+1):cur+1,pages,cur)){savePreview(path);newestSlot=slotPage*9+focus;notice=1;}else notice=3;
      }else{
       Page loaded={0};int num;
-      if(loadState(path,&loaded,&num)){
+      if(loadWithLog(path,&loaded,&num,pages)){
        cur=high=title=screen=0;started=state=1;pages[0]=loaded;
        state=resumePage(&loaded,num);
       }else notice=3;
@@ -560,10 +574,10 @@ int main(void){
     if(action==2)screen=LOG;
     if(action==11)audioStopVoice();
     if(action==8)hidden=1;
-    if(action==9&&cur==high)quickExists=saveState(ROOT "save.bin",&pages[cur%64],state==2?-(cur+1):cur+1);
+    if(action==9&&cur==high)quickExists=saveWithLog(ROOT "save.bin",&pages[cur%64],state==2?-(cur+1):cur+1,pages,cur);
     if(action==10){
      int num;Page loaded={0};
-     if(loadState(ROOT "save.bin",&loaded,&num)){cur=high=0;pages[0]=loaded;state=resumePage(&loaded,num);}
+     if(loadWithLog(ROOT "save.bin",&loaded,&num,pages)){cur=high=0;pages[0]=loaded;state=resumePage(&loaded,num);}
     }
    }else quick=(quick+dx+dy+9)%9;
    k=0;
@@ -586,12 +600,12 @@ int main(void){
 
     if(accept){
      if(choice==3)break;
-     if(choice==1){int num;Page loaded={0};if(loadState(ROOT "save.bin",&loaded,&num)){
+     if(choice==1){int num;Page loaded={0};if(loadWithLog(ROOT "save.bin",&loaded,&num,pages)){
       pages[0]=loaded;cur=high=title=0;started=1;state=resumePage(&loaded,num);}}
      else if(choice==2){large=!large;options(1);}
      else if(!started||state<=0){
       memset(nums,0,sizeof nums);memset(strings,0,sizeof strings);pendingVar=-1;initNames();
-      cur=high=0;memset(pages,0,sizeof pages);state=initVM()?advance(pages):-1;
+      cur=high=logPrior=0;memset(pages,0,sizeof pages);state=initVM()?advance(pages):-1;
       if(state==2)state=openForm();
       started=1;title=0;
      }else title=0;
@@ -648,12 +662,12 @@ int main(void){
    dirty=1;state=openForm();
   }
   if(!title&&cur==high&&(k&HidNpadButton_L)){
-   if(saveState(ROOT "save.bin",&pages[cur%64],state==2?-(cur+1):cur+1))quickExists=1;
+   if(saveWithLog(ROOT "save.bin",&pages[cur%64],state==2?-(cur+1):cur+1,pages,cur))quickExists=1;
    dirty=1;k=0;
   }
   if(!title&&(k&HidNpadButton_ZL)){
    int pnum=0;Page loaded={0};
-   if(loadState(ROOT "save.bin",&loaded,&pnum)){cur=high=0;pages[0]=loaded;state=resumePage(&loaded,pnum);dirty=1;}
+   if(loadWithLog(ROOT "save.bin",&loaded,&pnum,pages)){cur=high=0;pages[0]=loaded;state=resumePage(&loaded,pnum);dirty=1;}
    k=0;
   }
   if((k&HidNpadButton_B)&&cur>0&&high-cur<63){cur--;dirty=1;}
